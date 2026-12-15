@@ -47,48 +47,91 @@ def watched_inputs(targets):
     """
     return depset(transitive = [t[_Inputs].paths for t in targets if _Inputs in t])
 
-_Ownership = provider(doc = "Configured first-party module ownership.", fields = ["files", "nodes", "inputs"])
+DevOwnershipInfo = provider(
+    doc = "Direct ownership declared by a custom production rule. The target label is the owner.",
+    fields = {
+        "files": "Depset of directly owned source or generated Files, including tree artifacts.",
+        "deps": "List of directly importable first-party Labels.",
+        "npm": "List of directly importable package names.",
+    },
+)
+
+DevGraphInfo = provider(
+    doc = "Configured graph from dev_graph. Custom rules can reuse its files and generator inputs.",
+    fields = {
+        "files": "Depset of first-party Files.",
+        "inputs": "Depset of generator input paths.",
+        "nodes": "Opaque depset of direct ownership records.",
+    },
+)
+
+_GRAPH_ATTRS = ["srcs", "assets", "deps", "data", "tools", "app"]
 
 def _node(target, ctx):
-    if DevInfo in target or target.label.workspace_name or target.label.name.startswith("node_modules/"):
+    if target.label.workspace_name or target.label.name.startswith("node_modules/"):
         return []
     attrs = ctx.rule.attr
-    kind = ctx.rule.kind
     children = []
-    for key in ["srcs", "assets", "deps", "data", "tools"]:
+    for key in _GRAPH_ATTRS:
         value = getattr(attrs, key, [])
-        if type(value) == "list":
-            children.extend([t for t in value if type(t) == "Target"])
-    edges = [t[_Ownership] for t in children if _Ownership in t]
+        children.extend([t for t in (value if type(value) == "list" else [value]) if type(t) == "Target"])
+    edges = [t[DevGraphInfo] for t in children if DevGraphInfo in t]
     files = []
     nodes = []
     inputs = []
-    if kind in ["js_library", "ts_project", "filegroup"]:
+    owner = None
+    if DevOwnershipInfo in target:
+        owner = target[DevOwnershipInfo]
+    elif ctx.rule.kind in ["js_library", "ts_project", "filegroup"]:
         files = [f for f in ctx.rule.files.srcs + getattr(ctx.rule.files, "assets", []) if not f.short_path.startswith("../")]
-        if kind != "filegroup":
+        if ctx.rule.kind != "filegroup":
             deps = getattr(attrs, "deps", [])
-            nodes.append(json.encode({
-                "label": str(target.label),
-                "paths": [f.short_path for f in files],
-                "deps": [str(t.label) for t in deps if _Ownership in t],
-                "npm": [t.label.name[13:] for t in deps if t.label.name.startswith("node_modules/")],
-            }))
-    else:
+            owner = DevOwnershipInfo(
+                files = depset(files),
+                deps = [t.label for t in deps if DevGraphInfo in t],
+                npm = [t.label.name[13:] for t in deps if t.label.name.startswith("node_modules/")],
+            )
+    elif DevInfo not in target:
+        # A generator's implementation dependencies do not own application modules.
         inputs = [f.path for t in children for f in t.files.to_list() if f.is_source]
-
-        # Generator implementation dependencies are not application modules.
-        return [_Ownership(files = depset(), nodes = depset(), inputs = depset(inputs, transitive = [e.inputs for e in edges]))]
-    return [_Ownership(
+        return [DevGraphInfo(files = depset(), nodes = depset(), inputs = depset(inputs, transitive = [e.inputs for e in edges]))]
+    if owner:
+        files = owner.files.to_list()
+        nodes.append(struct(
+            label = str(target.label),
+            files = tuple(files),
+            deps = tuple([str(label) for label in owner.deps]),
+            npm = tuple(owner.npm),
+        ))
+    return [DevGraphInfo(
         files = depset(files, transitive = [e.files for e in edges]),
         nodes = depset(nodes, transitive = [e.nodes for e in edges]),
         inputs = depset(transitive = [e.inputs for e in edges]),
     )]
 
-_collect = aspect(
+dev_graph = aspect(
     implementation = _node,
-    attr_aspects = ["srcs", "assets", "deps", "data", "tools"],
+    doc = "Collect configured JS, TS and custom ownership along application dependency attributes.",
+    attr_aspects = _GRAPH_ATTRS,
     apply_to_generating_rules = True,
 )
+
+def _project_nodes(graph, info):
+    # DevInfo controls membership and may relocate generated files or trees.
+    # Join on Bazel File identity, never on a path guessed from the label.
+    destinations = {f: [_relative(f.short_path, info.root)] for f in info.sources.to_list()}
+    for dest, artifact in info.outputs.items():
+        destinations.setdefault(artifact, []).append(dest)
+    result = []
+    for node in graph.nodes.to_list():
+        paths = []
+        trees = []
+        for f in node.files:
+            if f in destinations:
+                (trees if f.is_directory else paths).extend(destinations[f])
+        if paths or trees:
+            result.append(dict(label = node.label, paths = paths, trees = trees, deps = node.deps, npm = node.npm))
+    return result
 
 def _project(ctx):
     return [DevInfo(
@@ -126,11 +169,10 @@ dev_project = rule(
 
 def _server(ctx):
     labels = ctx.attr.app
-    nodes = []
+    graph = labels[DevGraphInfo]
     if DevInfo in labels:
         info = labels[DevInfo]
     else:
-        graph = labels[_Ownership]
         material = graph.files.to_list()
         if not material:
             fail("Expected DevInfo, ts_project, js_library or filegroup: %s" % labels.label)
@@ -141,11 +183,7 @@ def _server(ctx):
             install = depset(),
             watch = graph.inputs,
         )
-        for record in graph.nodes.to_list():
-            node = json.decode(record)
-            node["paths"] = [_relative(p, info.root) for p in node["paths"]]
-            nodes.append(node)
-
+    nodes = _project_nodes(graph, info)
     sources = info.sources.to_list() + [f for f in ctx.files.data if f.is_source]
     outputs = dict(info.outputs)
     for dest, artifact in _map_outputs(ctx.files.data, info.root).items():
@@ -171,6 +209,7 @@ def _server(ctx):
         "install": sorted(depset([f.short_path for f in install]).to_list()),
         "nodes": nodes,
         "strict": ctx.attr.strict,
+        "isolate": ctx.attr.isolate,
         "command": ctx.attr.command,
         "location": manifest.path,
     }))
@@ -193,13 +232,14 @@ dev_server = rule(
     executable = True,
     doc = "Launch a command in a writable projection of the app target.",
     attrs = {
-        "app": attr.label(mandatory = True, aspects = [_collect], doc = "The application target providing DevInfo or a supported JS/TS graph."),
+        "app": attr.label(mandatory = True, aspects = [dev_graph], doc = "The application target providing DevInfo or a supported JS/TS graph."),
         "root": attr.string(doc = "Workspace-relative application directory. Defaults to the workspace root."),
         "data": attr.label_list(allow_files = True, aspects = [generator_inputs], doc = "Additional tool inputs such as framework configuration."),
         "setup": attr.label(allow_single_file = True, doc = "Optional Bash environment setup sourced before launch."),
         "install": attr.label_list(allow_files = True, doc = "Package manifests, workspace files, patches and lockfile for the frozen install."),
         "command": attr.string_list(doc = "Executable followed by fixed arguments. Defaults to pnpm run dev for process and Next."),
         "adapter": attr.string(default = "process", values = ["process", "vite", "next"], doc = "Select the runtime integration. Vite uses its programmatic API."),
+        "isolate": attr.bool(default = False, doc = "Require OS filesystem restrictions for installation and the development server."),
         "strict": attr.bool(default = False, doc = "Enforce direct imports for owned modules. Next and process require TypeScript."),
         "_entry": attr.label(default = Label("//runtime:main.mts"), allow_single_file = True),
         "_runtime": attr.label(default = Label("//runtime:files")),

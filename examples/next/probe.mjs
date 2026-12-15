@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import { answer } from './generated/value.mjs'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+
+assert.equal(answer, 42)
+// Indirect loads reach Node's resolver even though the AST check cannot identify them.
+const load = createRequire(import.meta.url)
+assert.equal(load('./generated/value.mjs').answer, 42)
+assert.throws(() => load('./theme.js'), /Undeclared import/)
+assert.throws(() => load('typescript'), /Undeclared import/)
+console.log('Generated tree and Node resolver checks passed')
 
 const file = path.join(process.env.BUILD_WORKSPACE_DIRECTORY, 'app', 'new.jsx')
 async function waitFor(check) {

@@ -3,15 +3,7 @@ import { createRequire, isBuiltin } from 'node:module'
 import path from 'node:path'
 import type { Graph } from './tree.mts'
 
-export function ownership(graph: Graph) {
-  const owners = new Map<string, Graph['nodes'][number]>()
-  for (const node of graph.nodes)
-    for (const p of node.paths) {
-      if (owners.has(p)) throw Error('Ambiguous module owner: ' + p)
-      owners.set(p, node)
-    }
-  return owners
-}
+import { ownership } from './resolution.mjs'
 
 // Next and arbitrary processes don't share Vite's resolution hooks. Parse the
 // actual candidate bytes before exposing them to either framework watcher.
@@ -75,7 +67,8 @@ export function checker(app: string, graph: Graph, files: Set<string>, config?: 
       const id = node.text
       if (isBuiltin(id)) return
       const importer = path.join(app, file)
-      const resolved = ts.resolveModuleName(id, importer, options, host).resolvedModule?.resolvedFileName
+      const resolved = ts.resolveModuleName(id, importer, options, host).resolvedModule
+        ?.resolvedFileName
       const target = resolved
         ? path.relative(app, resolved)
         : path.relative(app, path.resolve(path.dirname(importer), id))

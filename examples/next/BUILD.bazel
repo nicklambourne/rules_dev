@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_dev//dev:defs.bzl", "dev_server")
 load("@rules_dev//next:defs.bzl", "next_dev")
+load(":probe.bzl", "probe")
 
 genrule(
     name = "tokens",
@@ -64,10 +65,11 @@ next_dev(
     strict = True,
 )
 
-js_library(
+probe(
     name = "probe_src",
-    srcs = ["probe.mjs"],
-    data = [":site"],
+    app = ":site",
+    entry = "probe.mjs",
+    install = _INSTALL,
 )
 
 dev_server(
@@ -77,6 +79,5 @@ dev_server(
         "node",
         "probe.mjs",
     ],
-    install = _INSTALL,
     strict = True,
 )

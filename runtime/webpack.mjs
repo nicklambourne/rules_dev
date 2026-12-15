@@ -2,6 +2,7 @@
 // stable logical names. Keep pnpm's ordinary package realpath resolution.
 import fs from 'node:fs'
 import path from 'node:path'
+import { resolution } from './.rules-resolution.mjs'
 
 export function wrap(original) {
   return async (...args) => {
@@ -11,6 +12,22 @@ export function wrap(original) {
       ...config,
       webpack(base, context) {
         const result = config.webpack ? config.webpack(base, context) : base
+        if (process.env.RULES_DEV_OWNERS) {
+          const check = resolution(process.env.RULES_DEV_OWNERS)
+          result.plugins.push({
+            apply(compiler) {
+              compiler.hooks.normalModuleFactory.tap('RulesDevImports', (factory) => {
+                factory.hooks.afterResolve.tap('RulesDevImports', (data) => {
+                  // Next inserts framework packages into compiled JSX. The
+                  // source checker covers npm edges before the transform.
+                  const resource = data.createData?.resource
+                  if (resource && !resource.includes('/node_modules/'))
+                    check(data.contextInfo.issuer, data.createData.rawRequest, resource)
+                })
+              })
+            },
+          })
+        }
         const options = result.watchOptions || {}
         // Watchpack emits change before scheduling its aggregate timer. Each
         // compilation creates a new watcher. Keep the safe timeout for unknown

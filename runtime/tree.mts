@@ -13,9 +13,10 @@ export type Graph = {
   install: string[]
   watch: string[]
   outputs: Record<string, string>
-  nodes: { label: string; paths: string[]; npm: string[]; deps: string[] }[]
+  nodes: { label: string; paths: string[]; trees: string[]; npm: string[]; deps: string[] }[]
   command: string[]
   strict: boolean
+  isolate: boolean
 }
 
 export function load(file: string) {
@@ -42,7 +43,10 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
   const workspace = path.join(scratch, 'workspace')
   const app = path.join(workspace, initial.root && check(initial.root))
   const active = path.join(app, '.rules-dev')
-  const install = new Set(initial.install.map((p) => path.relative(app, path.join(workspace, check(p)))))
+  const install = new Set(
+    initial.install.map((p) => path.relative(app, path.join(workspace, check(p)))),
+  )
+  let current = initial
   let validate: ReturnType<typeof checker>
   let sources = new Set<string>()
   let generated = new Set<string>()
@@ -63,23 +67,39 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
   }
 
   function publish({ graph, execroot }: ReturnType<typeof load>) {
-    for (const key of ['root', 'adapter', 'command', 'install', 'strict'] as const) {
+    for (const key of ['root', 'adapter', 'command', 'install', 'strict', 'isolate'] as const) {
       if (JSON.stringify(graph[key]) !== JSON.stringify(initial[key]))
         throw Error(key + ' changed. Restart bazel run.')
     }
     const next = new Set(graph.sources.map(check))
     const files = new Map<string, string>()
-    function visit(src: string, p: string) {
+    const roots = new Map<string, string>()
+    function visit(src: string, p: string, root: string) {
       if (fs.statSync(src).isDirectory()) {
         for (const child of fs.readdirSync(src))
-          visit(path.join(src, child), p ? p + '/' + child : child)
+          visit(path.join(src, child), p ? p + '/' + child : child, root)
       } else {
         if (files.has(check(p)) || next.has(p) || install.has(p) || p === 'package.json')
           throw Error('Conflicting output: ' + p)
         files.set(p, src)
+        roots.set(p, root)
       }
     }
-    for (const [p, file] of Object.entries(graph.outputs)) visit(path.join(execroot, check(file)), p)
+    for (const [p, file] of Object.entries(graph.outputs)) visit(path.join(execroot, check(file)), p, p)
+    // Expand only the children of the exact tree artifact. A prefix match
+    // would incorrectly claim adjacent authored files and other outputs.
+    const nodes = graph.nodes.map((node) =>
+      node.trees.length
+        ? {
+            ...node,
+            paths: [
+              ...node.paths,
+              ...[...files.keys()].filter((p) => node.trees.includes(roots.get(p)!)),
+            ],
+          }
+        : node,
+    )
+    graph = { ...graph, nodes }
     const paths = new Set([...next, ...files.keys(), ...install])
     for (const p of paths) {
       if (p.startsWith('../')) continue
@@ -125,10 +145,19 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
       validate = checkImport
       sources = next
       for (const p of sources) if (!install.has(p) && sync(p)) changed.push(p)
+      current = graph
       return changed
     } finally {
       fs.rmSync(stage, { recursive: true, force: true })
     }
   }
-  return { workspace, app, publish, sync }
+  return {
+    workspace,
+    app,
+    publish,
+    sync,
+    get graph() {
+      return current
+    },
+  }
 }

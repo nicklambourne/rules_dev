@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import type { Graph } from './tree.mts'
 
-import { ownership } from './imports.mts'
+import { ownership } from './resolution.mjs'
 
 export async function vite(initial: Graph, workspace: string, args: string[]) {
   const app = process.cwd()
@@ -26,7 +26,7 @@ export async function vite(initial: Graph, workspace: string, args: string[]) {
       if (id.startsWith('\0') || ['/@react-refresh', '/@vite/client'].includes(id)) return
       const from = importer && !importer.endsWith('.html') && owner(importer)
       const bare = !id.startsWith('.') && !path.isAbsolute(id)
-      if (bare && (!from || from.npm.some((pkg) => id === pkg || id.startsWith(pkg + '/')))) return
+      if (bare && !from) return
       const hit = await this.resolve(id, importer, { skipSelf: true })
       // Keep generated imports at their logical location so relative imports
       // from generated code can find adjacent authored sources.
@@ -35,6 +35,7 @@ export async function vite(initial: Graph, workspace: string, args: string[]) {
       if (!from) return hit
       const to = hit && owner(hit.id)
       if (to && (to === from || from.deps.includes(to.label))) return hit
+      if (!to && bare && from.npm.some((pkg) => id === pkg || id.startsWith(pkg + '/'))) return hit
       this.error('Undeclared import from ' + from.label + ' to ' + id)
     },
   }
@@ -44,7 +45,7 @@ export async function vite(initial: Graph, workspace: string, args: string[]) {
     const dest = option('--outDir')
     if (!dest) throw Error('--build requires --outDir')
     const outDir = path.resolve(
-      process.env.BUILD_WORKING_DIRECTORY || process.env.BUILD_WORKSPACE_DIRECTORY!,
+      process.env.BUILD_WORKING_DIRECTORY || process.env.BUILD_WORKSPACE_DIRECTORY || app,
       dest,
     )
     await engine.build({ ...config, build: { outDir, emptyOutDir: false } })

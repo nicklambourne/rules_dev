@@ -47,6 +47,9 @@ serve() {
         tail -60 "$log"
         exit 1
     }
+    if grep -E 'unhandledRejection|uncaughtException' "$log"; then
+        exit 1
+    fi
     stop_server
 }
 
@@ -56,9 +59,17 @@ bazel test //:contract_test --test_output=errors
 bazel build //:release
 bazel run //:dev -- --check > "$temp/rendered"
 cmp bazel-bin/release.html "$temp/rendered"
+if [[ ${ISOLATE:-0} == 1 ]]; then
+    echo private > "$temp/outside"
+    cp "$temp/tests/isolation.mjs" server.mjs
+    RULES_DEV_CANARY=private bazel run //:dev -- --rules-dev-isolate "$temp/outside"
+    grep -qx private "$temp/outside"
+fi
 
+restrict=
+if [[ ${ISOLATE:-0} == 1 ]]; then restrict=--rules-dev-isolate; fi
 cd "$temp/examples/vite"
-serve vite 5193 bazel run //:dev -- --port 5193
+serve vite 5193 bazel run //:dev -- $restrict --port 5193
 bazel run //:dev -- --build --outDir "$temp/dist"
 test -s "$temp/dist/index.html"
 cp web/App.tsx "$temp/app"
@@ -72,6 +83,16 @@ cp "$temp/app" web/App.tsx
 
 cd "$temp/examples/next"
 bazel run //:probe
+bazel run //:probe -- --rules-dev-check
+bazel run //:dev -- --rules-dev-build --webpack
+cp app/page.jsx "$temp/page"
+echo "import '../theme.js'" >> app/page.jsx
+if bazel run //:dev -- --rules-dev-build --webpack >"$temp/blocked-build" 2>&1; then
+    echo 'Production accepted an undeclared import' >&2
+    exit 1
+fi
+grep 'Undeclared import' "$temp/blocked-build"
+cp "$temp/page" app/page.jsx
 cp probe.mjs "$temp/probe"
 echo "import './theme.js'" >> probe.mjs
 if bazel run //:probe >"$temp/blocked" 2>&1; then
@@ -80,8 +101,8 @@ if bazel run //:probe >"$temp/blocked" 2>&1; then
 fi
 grep 'Undeclared import' "$temp/blocked"
 cp "$temp/probe" probe.mjs
-serve next 3214 bazel run //:dev -- --port 3214
-serve webpack 3216 bazel run //:dev -- --webpack --port 3216
+serve next 3214 bazel run //:dev -- $restrict --port 3214
+serve webpack 3216 bazel run //:dev -- $restrict --webpack --port 3216
 
 if [[ ${BENCHMARK:-0} == 1 ]]; then
     export SOURCE_ONLY=1

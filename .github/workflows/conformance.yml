@@ -16,7 +16,9 @@ jobs:
           node-version: 24
       - run: npm install --prefix tests --no-audit --no-fund
       - run: npm install --global pnpm@11.21.0
+      - run: command -v bwrap || sudo apt-get install -y bubblewrap
       - run: tests/run.sh
         env:
+          ISOLATE: "1"
           BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
           SAMPLES: ${{ github.event_name == 'workflow_dispatch' && '20' || '5' }}
