@@ -84,6 +84,8 @@ fi
 grep 'Undeclared import' "$temp/negative.log"
 cp "$temp/app" web/App.tsx
 bash "$temp/tests/vite-transform.sh" "$temp"
+serve vite-virtual 5206 bazel run //:dev -- $restrict --port 5206
+cp "$temp/vite-config" vite.config.mjs
 
 cd "$temp/examples/next"
 # Runtime issuer paths must still match the ownership graph under a symlink.

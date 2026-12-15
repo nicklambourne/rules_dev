@@ -22,4 +22,3 @@ if bazel run //:dev -- --build --outDir "$temp/redirected" >"$temp/vite-redirect
   exit 1
 fi
 grep 'Undeclared import' "$temp/vite-redirect" || { tail -40 "$temp/vite-redirect"; exit 1; }
-cp "$temp/vite-config" vite.config.mjs

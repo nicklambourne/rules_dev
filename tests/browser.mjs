@@ -26,6 +26,18 @@ const browser = await chromium.launch({
 })
 async function exercise() {
   const page = await browser.newPage()
+  if (kind === 'vite-virtual') {
+    let response = await page.request.get(url + '/App.tsx')
+    if (response.ok()) {
+      const bridge = (await response.text()).match(/"(\/@id\/[^"]*bridge[^"]*)"/)
+      assert.ok(bridge, 'The virtual module was not imported')
+      response = await page.request.get(url + bridge[1])
+    }
+    assert.equal(response.status(), 500)
+    assert.match(await response.text(), /Undeclared import/)
+    console.log('Vite dev virtual module rejection passed')
+    return
+  }
   const errors = []
   let negative = false
   page.on('pageerror', (e) => errors.push(e.message))

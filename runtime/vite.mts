@@ -39,6 +39,26 @@ export async function vite(initial: Graph, workspace: string, args: string[]) {
       config.server.watch = null
       return { server: { fs: { allow: [workspace] } } }
     },
+    transform: {
+      order: 'post',
+      handler(_source: string, id: string) {
+        const graph = this.environment?.moduleGraph
+        if (!owners.size || !graph || (!owner(id) && !id.startsWith('\0'))) return
+        // Vite populates virtual dependencies lazily. Recheck their issuers
+        // when the bridge itself is transformed, including on hot updates.
+        const pending = new Set([id])
+        for (const file of pending) {
+          if (file.startsWith('\0')) {
+            for (const parent of graph.getModuleById(file)?.importers ?? [])
+              if (parent.id) pending.add(parent.id)
+          } else {
+            audit(file, (f) =>
+              [...(graph.getModuleById(f)?.importedModules ?? [])].map((m) => m.id).filter(Boolean),
+            )
+          }
+        }
+      },
+    },
     generateBundle() {
       if (!owners.size) return
       for (const id of this.getModuleIds()) {
