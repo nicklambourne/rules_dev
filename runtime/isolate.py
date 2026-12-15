@@ -25,6 +25,8 @@ def linux(readable, scratch):
 
 
 def macos(readable, scratch):
+    if not os.access("/usr/bin/sandbox-exec", os.X_OK):
+        raise SystemExit("rules_dev isolation requires /usr/bin/sandbox-exec on macOS")
     # Pass paths as parameters, never interpolate them into the profile.
     params = []
     paths = []

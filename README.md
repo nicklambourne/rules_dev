@@ -79,7 +79,9 @@ Launch either target with `bazel run //:dev`. The [integration guide](docs/integ
 | File membership, BUILD or loaded Starlark | Refresh the configured manifest and subscriptions. The browser may reload. |
 | Lockfile, install configuration, startup flags or branch | Restart the dev command. |
 
-Strict Vite checks are on by default. On the development branch, set `strict = True` for Next and process targets and include TypeScript in the installation. Bazel target edges take precedence. For a flat application, the [package checks](docs/integration.md#flat-applications) use existing declared package manifests. A single package gives no information about internal library boundaries.
+Strict Vite checks are on by default. On the development branch, set `strict = True` for Next and process targets and include TypeScript in the installation. Bazel target edges take precedence. For a flat application, the [package checks](docs/integration.md#flat-applications) use existing declared package manifests. Within a single package, strict mode also follows [TypeScript project references](docs/integration.md#single-package-typescript-projects) when present.
+
+Use [readGenerated](docs/integration.md#read-a-consistent-set-of-generated-files) in a Node server when several generated files must come from one generation.
 
 ## Check a Next.js app
 
@@ -94,7 +96,7 @@ bazel run //:dev -- --rules-dev-build --webpack
 bazel run //:dev -- --rules-dev-isolate --port 3214
 ```
 
-The [isolation guide](docs/integration.md#worker-isolation) covers prerequisites and limits. Linux needs Bubblewrap with working user namespaces. macOS support uses the system sandbox utility and is experimental. The default runs with your normal filesystem permissions. Use trusted repositories and dependencies in either mode.
+The [isolation guide](docs/integration.md#worker-isolation) covers prerequisites and limits. Linux needs Bubblewrap with working user namespaces. macOS uses the system sandbox utility. An isolated launch checks the host policy before installation. The default runs with your normal filesystem permissions. Use trusted repositories and dependencies in either mode.
 
 ## Performance and verification
 

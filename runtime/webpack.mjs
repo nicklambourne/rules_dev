@@ -16,6 +16,20 @@ export function wrap(original) {
           const check = resolution(process.env.RULES_DEV_OWNERS)
           result.plugins.push({
             apply(compiler) {
+              // A late plugin may change a resource after afterResolve.
+              // Check the edges Webpack actually connected, before optimization.
+              compiler.hooks.compilation.tap('RulesDevImports', (compilation) => {
+                compilation.hooks.finishModules.tap('RulesDevImports', (modules) => {
+                  for (const from of modules) {
+                    if (!from.resource || from.resource.includes('/node_modules/')) continue
+                    for (const edge of compilation.moduleGraph.getOutgoingConnections(from)) {
+                      const file = edge.module?.resource
+                      if (file && !file.includes('/node_modules/'))
+                        check(from.resource, edge.dependency?.request ?? file, file)
+                    }
+                  }
+                })
+              })
               compiler.hooks.normalModuleFactory.tap('RulesDevImports', (factory) => {
                 factory.hooks.afterResolve.tap('RulesDevImports', (data) => {
                   // Next inserts framework packages into compiled JSX. The

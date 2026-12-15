@@ -18,6 +18,8 @@ bazel run //:probe
 The [custom probe rule](probe.bzl) uses the application's configured dependency graph and adds an entry point and a generated directory. The probe imports a module from the relocated tree. It also verifies that Node refuses indirect access to a transitive module and an undeclared npm package. It briefly creates and removes a new JSX file to check glob discovery. It refuses to overwrite an existing file. Run it in a disposable checkout. The repository test suite makes its own copies.
 
 
+The [probe](probe.mjs) reads both generated files with [readGenerated](../../docs/integration.md#read-a-consistent-set-of-generated-files). It retries the pair if Bazel publishes a new generation during those reads.
+
 ## Check bundler aliases
 
 Temporarily add `turbopack: { resolveAlias: { '@ui/label': './theme.js' } }` to the exported config in [next.config.ts](next.config.ts). Run `bazel run //:dev -- --rules-dev-build`. The source import is allowed, but the loader rejects its resolved destination. Restore the config before continuing. The [test suite](../../tests/run.sh) also exercises a Webpack plugin redirect.

@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { Graph } from './tree.mts'
 
 import { requests } from './requests.mjs'
+import { projects } from './projects.mts'
 import { ownership } from './resolution.mjs'
 
 // Next and arbitrary processes don't share Vite's resolution hooks. Parse the
@@ -11,44 +12,25 @@ import { ownership } from './resolution.mjs'
 function checker(graph: Graph, files: Set<string>, text: Map<string, string>) {
   const app = process.cwd()
   const config = ['tsconfig.json', 'jsconfig.json'].find((file) => text.has(file))
-  const owners = ownership(graph)
   const require = createRequire(path.join(app, 'package.json'))
   let ts
   try {
     ts = require('typescript')
   } catch {
-    throw Error('Strict Next and process targets require typescript in the projected installation')
-  }
-  const options = { moduleResolution: ts.ModuleResolutionKind.Bundler, allowJs: true }
-  if (config) {
-    // Resolve inherited settings as if the candidate tree were already live.
-    // Read project config only from declared sources and package config from
-    // the frozen install. No enumeration or type-checking of the project.
-    const rel = (file: string) => path.relative(app, file)
-    const installed = (file: string) => file.includes('/node_modules/')
-    const diagnostic = (error) => {
-      throw Error(ts.flattenDiagnosticMessageText(error.messageText, '\n'))
-    }
-    const result = ts.getParsedCommandLineOfConfigFile(
-      path.join(app, config),
-      {},
-      {
-        ...ts.sys,
-        readDirectory: () => [],
-        fileExists: (f) => text.has(rel(f)) || (installed(f) && ts.sys.fileExists(f)),
-        readFile: (f) => text.get(rel(f)) ?? (installed(f) ? ts.sys.readFile(f) : undefined),
-        onUnRecoverableConfigFileDiagnostic: diagnostic,
-      },
+    throw Error(
+      'Strict Next, process and TypeScript project checks require typescript in the projected installation',
     )
-    for (const error of result.errors) if (error.code !== 18003) diagnostic(error)
-    Object.assign(options, result.options)
   }
+  const configs = config && projects(ts, graph, text, config)
+  const owners = ownership(graph)
   // TypeScript skips non-code assets like CSS. Apply the same path mappings
   // only when they name a real file in the proposed projection.
-  const base = options.baseUrl ?? options.pathsBasePath ?? app
-  const mappings = options.paths ?? {}
-  const patterns = Object.keys(mappings).sort((a, b) => b.split('*')[0].length - a.split('*')[0].length)
-  function asset(id: string) {
+  function asset(id: string, options) {
+    const base = options.baseUrl ?? options.pathsBasePath ?? app
+    const mappings = options.paths ?? {}
+    const patterns = Object.keys(mappings).sort(
+      (a, b) => b.split('*')[0].length - a.split('*')[0].length,
+    )
     for (const pattern of patterns) {
       const [prefix, suffix] = pattern.split('*')
       if (suffix === undefined ? pattern !== id : !id.startsWith(prefix) || !id.endsWith(suffix))
@@ -72,6 +54,11 @@ function checker(graph: Graph, files: Set<string>, text: Map<string, string>) {
     if (!/\.[cm]?[jt]sx?$/.test(file)) return
     const from = owners.get(file)
     if (!from) throw Error('Missing JS/TS owner: ' + file)
+    const options = {
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      allowJs: true,
+      ...(configs?.options.get(from.label) ?? configs?.defaults),
+    }
     const source = ts.createSourceFile(file, bytes, ts.ScriptTarget.Latest, true)
     function deny(node, id: string) {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source))
@@ -92,7 +79,8 @@ function checker(graph: Graph, files: Set<string>, text: Map<string, string>) {
         return
       const importer = path.join(app, file)
       const resolved =
-        ts.resolveModuleName(id, importer, options, host).resolvedModule?.resolvedFileName ?? asset(id)
+        ts.resolveModuleName(id, importer, options, host).resolvedModule?.resolvedFileName ??
+        asset(id, options)
       const target = resolved
         ? path.relative(app, resolved)
         : path.relative(app, path.resolve(path.dirname(importer), id))
@@ -115,9 +103,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   try {
     const { graph, paths, entries } = JSON.parse(line)
     const candidate = graph ? checker(graph, new Set(paths), new Map(entries)) : active
-    for (const [file, text] of entries) candidate(file, text)
+    if (graph?.adapter !== 'vite') for (const [file, text] of entries) candidate(file, text)
     active = candidate
-    process.stdout.write('true\n')
+    process.stdout.write(
+      JSON.stringify(graph?.flat && graph.nodes.length > 1 ? graph.nodes : true) + '\n',
+    )
   } catch (error) {
     process.stdout.write(JSON.stringify(error.message) + '\n')
   }

@@ -12,7 +12,10 @@ module.exports = function (source, map) {
   const pending = []
   const file = ts.createSourceFile(this.resourcePath, source, ts.ScriptTarget.Latest, true)
   requests(ts, file, (node, types) => {
-    if (types || !node || !ts.isStringLiteralLike(node) || isBuiltin(node.text)) return
+    if (types) return
+    if (!node || !ts.isStringLiteralLike(node))
+      throw Error('Computed import after transformation in ' + this.resourcePath)
+    if (isBuiltin(node.text)) return
     pending.push(
       resolve(this.context, node.text)
         // Next externalizes some server packages (e.g. pg) to Node.

@@ -94,7 +94,7 @@ export async function supervise(
       // A JSON edit can change inherited compiler settings and path mappings.
       if (
         state.graph.strict &&
-        (name === 'package.json' || (state.graph.adapter !== 'vite' && rel.endsWith('.json')))
+        (state.graph.adapter !== 'vite' || !state.graph.nodes.length) && rel.endsWith('.json')
       )
         return schedule()
       try {

@@ -15,6 +15,7 @@ export type Graph = {
   outputs: Record<string, string>
   nodes: { label: string; paths: string[]; trees: string[]; npm: string[]; deps: string[] }[]
   command: string[]
+  flat?: boolean
   strict: boolean
   isolate: boolean
 }
@@ -72,7 +73,7 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
       throw Error('Symlink in projection: ' + dest)
     const bytes = checked ?? fs.readFileSync(src)
     if (fs.existsSync(dest) && fs.readFileSync(dest).equals(bytes)) return false
-    if (validate && !checked && /\.[cm]?[jt]sx?$/.test(p)) await validate([[p, bytes.toString()]])
+    if (validate && initial.adapter !== 'vite' && !checked && /\.[cm]?[jt]sx?$/.test(p)) await validate([[p, bytes.toString()]])
     checkParents(dest)
     fs.mkdirSync(path.dirname(dest), { recursive: true })
     const fd = fs.openSync(
@@ -137,7 +138,7 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
       }
       nodes.push(...packageOwners(graph.target, manifests, [...next, ...files.keys()]))
     }
-    graph = { ...graph, nodes }
+    graph = { ...graph, nodes, flat: !graph.nodes.length }
     const paths = new Set([...next, ...files.keys(), ...install])
     for (const p of paths) {
       if (p.startsWith('../')) continue
@@ -146,8 +147,10 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
       }
     }
     const entries: [string, string][] = []
-    if (validate) {
+    const vite = graph.adapter === 'vite'
+    if (validate && (!vite || graph.flat)) {
       for (const file of next) {
+        if (vite && !file.endsWith('.json')) continue
         if (!/\.([cm]?[jt]sx?|json)$/.test(file)) continue
         const bytes = authored.get(file) ?? fs.readFileSync(path.join(checkout, graph.root, file))
         authored.set(file, bytes)
@@ -160,11 +163,14 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
       for (const [p, src] of files) {
         const dest = path.join(stage, p)
         copy(src, dest)
-        if (validate && /\.[cm]?[jt]sx?$/.test(p)) entries.push([p, fs.readFileSync(dest, 'utf8')])
+        if (validate && ((!vite && /\.[cm]?[jt]sx?$/.test(p)) || (graph.flat && p.endsWith('.json'))))
+          entries.push([p, fs.readFileSync(dest, 'utf8')])
         if (!generated.has(p) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(active, p))))
           changed.push(p)
       }
-      if (validate) await validate(entries, graph, [...paths])
+      if (validate && (!vite || (graph.nodes.length === 1 && entries.some(([p, text]) =>
+        /^(ts|js)config\.json$/.test(p) && /"references"\s*:/.test(text)))))
+        await validate(entries, graph, [...paths])
       if (changed.length || files.size !== generated.size) {
         if (fs.existsSync(active)) {
           execFileSync('python3', [path.join(import.meta.dirname, 'exchange.py'), stage, active])

@@ -9,4 +9,7 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-exports_files(["main.mts"])
+exports_files([
+    "main.mts",
+    "snapshot.mjs",
+])

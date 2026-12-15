@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node tests/packages.mjs
+node tests/snapshot.mjs
 driver="$PWD/tests/browser.mjs"
 temp=$(mktemp -d "${TMPDIR:-/tmp}/rules-dev-tests.XXXXXX")
 pid=
@@ -82,6 +83,7 @@ if bazel run //:dev -- --build --outDir "$temp/negative" >"$temp/negative.log" 2
 fi
 grep 'Undeclared import' "$temp/negative.log"
 cp "$temp/app" web/App.tsx
+bash "$temp/tests/vite-transform.sh" "$temp"
 
 cd "$temp/examples/next"
 bazel run //:probe
@@ -117,6 +119,7 @@ if bazel run //:dev -- --rules-dev-build >"$temp/turbo-redirect" 2>&1; then
     exit 1
 fi
 grep 'Undeclared import.*@ui/label' "$temp/turbo-redirect"
+bash "$temp/tests/transforms.sh" "$temp"
 cp "$temp/config" next.config.ts
 bazel run //:dev -- --rules-dev-build
 cp probe.mjs "$temp/probe"

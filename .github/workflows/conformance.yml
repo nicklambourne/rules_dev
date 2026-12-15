@@ -13,6 +13,8 @@ jobs:
           # Use a host that permits unprivileged user namespaces.
           - runner: ubuntu-22.04
             isolate: "1"
+          - runner: macos-15
+            isolate: "1"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -25,7 +27,7 @@ jobs:
           node-version: 24
       - run: npm install --prefix tests --no-audit --no-fund
       - run: npm install --global pnpm@11.21.0
-      - if: matrix.isolate == '1'
+      - if: runner.os == 'Linux' && matrix.isolate == '1'
         run: command -v bwrap || sudo apt-get install -y bubblewrap
       - run: tests/run.sh
         env:

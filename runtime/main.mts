@@ -95,7 +95,8 @@ function startValidator(): Validate {
     const reply = await replies.next()
     if (reply.done) throw Error('Import validator stopped. Restart bazel run.')
     const result = JSON.parse(reply.value)
-    if (result !== true) throw Error(result)
+    if (graph?.flat && Array.isArray(result)) graph.nodes = result
+    else if (result !== true) throw Error(result)
   }
 }
 let stop: (() => void) | undefined
@@ -133,19 +134,34 @@ try {
     if (build && !args.includes('--outDir'))
       args.push('--outDir', path.join(scratch, 'workspace', 'dist'))
   }
-  let validate: Validate
+  let validate: Validate | undefined
   tree = projection(
     scratch,
     checkout,
     graph,
-    graph.strict && !vite ? (...args) => validate(...args) : undefined,
+    graph.strict ? (...args) => (validate ??= startValidator())(...args) : undefined,
   )
   if (isolated) {
+    // Keep the control file outside the readable scratch mount. Verify that
+    // it exists and is accessible to the supervisor before probing denial.
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'rules-dev-control-'))
+    try {
+      const file = path.join(outside, 'control')
+      fs.writeFileSync(file, 'private')
+      fs.accessSync(file, fs.constants.R_OK | fs.constants.W_OK)
+      const probe = path.join(scratch, 'preflight.mjs')
+      fs.copyFileSync(path.join(import.meta.dirname, 'preflight.mjs'), probe)
+      const [cmd, ...options] = launch(['node', probe, file])
+      execFileSync(cmd, options, { cwd: tree.workspace, stdio: 'inherit' })
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true })
+    }
     for (const name of [
       'node-hooks.mjs',
       'resolution.mjs',
       'requests.mjs',
       'imports.mts',
+      'projects.mts',
       'vite.mts',
       'vite-worker.mts',
     ])
@@ -164,7 +180,6 @@ try {
     execFileSync(cmd, options, { cwd: tree.workspace, stdio: 'inherit', env: installEnv })
   }
   process.chdir(tree.app)
-  if (graph.strict && !vite) validate = startValidator()
   await tree.publish(initial)
   if (check) {
     validator?.kill()

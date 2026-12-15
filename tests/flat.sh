@@ -58,3 +58,18 @@ assert.equal(await load('react'), 'import "react"')
 await assert.rejects(load('react-dom'), /Undeclared import/)
 await assert.rejects(load('./theme.js'), /external/)
 JS
+
+# One npm package can contain several referenced TypeScript projects.
+rm flat/package.json flat/ui/package.json flat/tokens/package.json
+echo '{"compilerOptions":{"composite":true},"files":["index.ts"],"references":[{"path":"./ui"}]}' > flat/tsconfig.json
+echo '{"compilerOptions":{"composite":true},"include":["*.ts"],"references":[{"path":"../tokens"}]}' > flat/ui/tsconfig.json
+echo '{"compilerOptions":{"composite":true},"files":["colors.ts"]}' > flat/tokens/tsconfig.json
+echo '{"files":[],"references":[{"path":"flat"}]}' > tsconfig.json
+echo 'import "./ui/button"' > flat/index.ts
+bazel run //:flat_check -- --rules-dev-check
+echo 'import "./tokens/colors"' > flat/index.ts
+if bazel run //:flat_check -- --rules-dev-check > "$1/flat-error" 2>&1; then
+  echo "Project references allowed an undeclared transitive import" >&2
+  exit 1
+fi
+grep -F '[flat/tsconfig.json] to ./tokens/colors' "$1/flat-error"
