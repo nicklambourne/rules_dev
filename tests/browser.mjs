@@ -98,6 +98,28 @@ async function exercise() {
   console.log(
     JSON.stringify({ kind, ms: samples, mutations: pairs.length, state: await button.innerText() }),
   )
+  if (!vite && log) {
+    const source = read(component)
+    for (const [statement, denied] of [
+      ["import '../theme.js'", '../theme.js'],
+      ["export { missing } from './absent'", './absent'],
+      ["const blocked = import('typescript')", 'typescript'],
+      ["const blocked = require('next')", 'next'],
+      ['const blocked = import(variable)', '<computed>'],
+    ]) {
+      const start = fs.statSync(log).size
+      edit(component, source.replace(/app\d+/, 'bad') + '\n' + statement + '\n')
+      const reason = ' to ' + denied + ' in ' + component
+      for (let i = 0; i < 150 && !fs.readFileSync(log).subarray(start).toString().includes(reason); i++)
+        await delay(100)
+      assert.ok(fs.readFileSync(log).subarray(start).toString().includes(reason), reason)
+      assert.match(await button.innerText(), /^1\|app/)
+    }
+    edit(component, source.replace(/app\d+/, 'corrected'))
+    await rendered('1|corrected')
+    assert.deepEqual(errors, [])
+    console.log('Next dependency checks and correction passed')
+  }
   if (vite) {
     negative = true
     const src = read(component)

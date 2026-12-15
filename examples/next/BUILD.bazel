@@ -1,4 +1,6 @@
-load("@rules_dev//dev:defs.bzl", "dev_project", "dev_server")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@rules_dev//dev:defs.bzl", "dev_server")
 load("@rules_dev//next:defs.bzl", "next_dev")
 
 genrule(
@@ -16,26 +18,60 @@ genrule(
     """,
 )
 
-dev_project(
+npm_link_all_packages()
+
+js_library(
+    name = "tokens_js",
+    srcs = [":tokens"],
+)
+
+js_library(
+    name = "theme",
+    srcs = ["theme.js"],
+)
+
+js_library(
+    name = "label",
+    srcs = ["label.js"],
+    deps = [":theme"],
+)
+
+js_library(
     name = "site",
-    srcs = glob(["app/**/*.jsx"]) + [":tokens"],
-    install = [
-        "package.json",
-        "pnpm-lock.yaml",
+    srcs = glob(["app/**/*.jsx"]),
+    deps = [
+        ":label",
+        ":node_modules/react",
+        ":tokens_js",
     ],
 )
+
+_INSTALL = [
+    "pnpm-workspace.yaml",
+    "package.json",
+    "pnpm-lock.yaml",
+]
 
 next_dev(
     name = "dev",
     app = ":site",
+    install = _INSTALL,
+    strict = True,
+)
+
+js_library(
+    name = "probe_src",
+    srcs = ["probe.mjs"],
+    data = [":site"],
 )
 
 dev_server(
     name = "probe",
-    app = ":site",
+    app = ":probe_src",
     command = [
         "node",
         "probe.mjs",
     ],
-    data = ["probe.mjs"],
+    install = _INSTALL,
+    strict = True,
 )

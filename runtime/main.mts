@@ -10,9 +10,7 @@ import { vite } from './vite.mts'
 function configureWebpack(args: string[]) {
   const script = JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts?.dev || ''
   if (![...args, ...script.split(/\s+/)].includes('--webpack')) return
-  if (fs.existsSync('next.config.ts'))
-    throw Error('Generated Webpack inputs require a JavaScript Next config')
-  const config = ['next.config.mjs', 'next.config.js'].find((f) => fs.existsSync(f))
+  const config = ['next.config.mjs', 'next.config.js', 'next.config.ts'].find((f) => fs.existsSync(f))
   let original = 'const original = {}'
   if (config) {
     fs.renameSync(config, 'original.' + config)
@@ -20,7 +18,7 @@ function configureWebpack(args: string[]) {
   }
   fs.copyFileSync(path.join(import.meta.dirname, 'webpack.mjs'), '.rules-webpack.mjs')
   fs.writeFileSync(
-    'next.config.mjs',
+    config === 'next.config.ts' ? config : 'next.config.mjs',
     original + '\nimport { wrap } from "./.rules-webpack.mjs"\nexport default wrap(original)\n',
   )
 }

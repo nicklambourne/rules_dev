@@ -121,7 +121,11 @@ export async function supervise(
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (!entry.isDirectory() || /^(node_modules$|bazel-|\.)/.test(entry.name)) continue
         const sub = path.join(dir, entry.name)
-        if (!fs.existsSync(path.join(sub, 'BUILD.bazel')) && !fs.existsSync(path.join(sub, 'BUILD')))
+        if (
+          !fs.existsSync(path.join(sub, 'MODULE.bazel')) &&
+          !fs.existsSync(path.join(sub, 'BUILD.bazel')) &&
+          !fs.existsSync(path.join(sub, 'BUILD'))
+        )
           packageDirs(sub)
       }
     }
@@ -145,7 +149,7 @@ export async function supervise(
         path.join(repo ? path.join(execroot, 'external', repo) : checkout, pkg, name),
       )
       if (repo && file.startsWith(path.resolve(execroot, '../..') + '/')) continue
-      if (!repo && pkg && /^BUILD(\.bazel)?$/.test(name)) packageDirs(path.dirname(file))
+      if (!repo && (pkg || !root) && /^BUILD(\.bazel)?$/.test(name)) packageDirs(path.dirname(file))
       configs.add(file)
       add(file)
     }

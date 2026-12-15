@@ -16,7 +16,7 @@ typescript.deps(version = "5.9.3")
 use_repo(typescript, "npm_typescript")
 
 bazel_dep(name = "bazel_lib", version = "3.7.0")
-bazel_dep(name = "rules_dev", version = "0.1.0")
+bazel_dep(name = "rules_dev", version = "0.2.0")
 local_path_override(
     module_name = "rules_dev",
     path = "../..",

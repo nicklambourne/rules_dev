@@ -1,0 +1,5 @@
+module(name = "process_demo")
+
+bazel_dep(name = "rules_dev", version = "0.2.0")
+
+bazel_dep(name = "rules_shell", version = "0.6.1", dev_dependency = True)

@@ -4,15 +4,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import type { Graph } from './tree.mts'
 
-export function ownership(graph: Graph) {
-  const owners = new Map<string, Graph['nodes'][number]>()
-  for (const node of graph.nodes)
-    for (const p of node.paths) {
-      if (owners.has(p)) throw Error('Ambiguous module owner: ' + p)
-      owners.set(p, node)
-    }
-  return owners
-}
+import { ownership } from './imports.mts'
 
 export async function vite(initial: Graph, workspace: string, args: string[]) {
   const app = process.cwd()

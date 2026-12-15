@@ -1,5 +1,6 @@
 // Imported from the disposable Next config. Only generated modules need
 // stable logical names. Keep pnpm's ordinary package realpath resolution.
+import fs from 'node:fs'
 import path from 'node:path'
 
 export function wrap(original) {
@@ -11,6 +12,31 @@ export function wrap(original) {
       webpack(base, context) {
         const result = config.webpack ? config.webpack(base, context) : base
         const options = result.watchOptions || {}
+        // Watchpack emits change before scheduling its aggregate timer. Each
+        // compilation creates a new watcher. Keep the safe timeout for unknown
+        // implementations and shorten only ordinary source batches.
+        const normal = options.aggregateTimeout ?? 0
+        result.plugins.push({
+          apply(compiler) {
+            compiler.hooks.invalid.tap('RulesDevInputs', (file) => {
+              const watcher = compiler.watchFileSystem?.watcher
+              if (!file || typeof watcher?.aggregateTimeout !== 'number') return
+              const grouped = watcher.aggregateTimeout
+              const generated = (f) => {
+                try {
+                  return f.startsWith(prefix) || fs.realpathSync(f).startsWith(prefix)
+                } catch {
+                  return true
+                }
+              }
+              if (generated(file)) return
+              watcher.aggregateTimeout = normal
+              watcher.on('change', (other) => {
+                if (generated(other)) watcher.aggregateTimeout = grouped
+              })
+            })
+          },
+        })
         result.watchOptions = {
           ...options,
           aggregateTimeout: Math.max(options.aggregateTimeout ?? 0, 80),

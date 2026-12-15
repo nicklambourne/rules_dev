@@ -1,7 +1,16 @@
 module(name = "next_demo")
 
-bazel_dep(name = "rules_dev", version = "0.1.0")
+bazel_dep(name = "rules_dev", version = "0.2.0")
 local_path_override(
     module_name = "rules_dev",
     path = "../..",
 )
+
+bazel_dep(name = "aspect_rules_js", version = "3.6.1")
+
+npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
+npm.npm_translate_lock(
+    name = "npm",
+    pnpm_lock = "//:pnpm-lock.yaml",
+)
+use_repo(npm, "npm")

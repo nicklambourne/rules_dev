@@ -1,3 +1,4 @@
 examples/next
 examples/vite
 tests/node_modules
+examples/process

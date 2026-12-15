@@ -14,7 +14,7 @@ stop_server() {
 }
 cleanup() {
     stop_server
-    for workspace in "$temp/examples/vite" "$temp/examples/next"; do
+    for workspace in "$temp/examples/"*; do
         if [[ -L "$workspace/bazel-bin" ]]; then
             (cd "$workspace" && bazel shutdown) || true
         fi
@@ -50,6 +50,12 @@ serve() {
     stop_server
 }
 
+cd "$temp/examples/process"
+echo 'local_path_override(module_name = "rules_dev", path = "../..")' >> MODULE.bazel
+bazel test //:contract_test --test_output=errors
+bazel run //:dev -- --check > "$temp/rendered"
+cmp bazel-bin/release.html "$temp/rendered"
+
 cd "$temp/examples/vite"
 serve vite 5193 bazel run //:dev -- --port 5193
 bazel run //:dev -- --build --outDir "$temp/dist"
@@ -65,6 +71,14 @@ cp "$temp/app" web/App.tsx
 
 cd "$temp/examples/next"
 bazel run //:probe
+cp probe.mjs "$temp/probe"
+echo "import './theme.js'" >> probe.mjs
+if bazel run //:probe >"$temp/blocked" 2>&1; then
+    echo 'Process started despite an undeclared import' >&2
+    exit 1
+fi
+grep 'Undeclared import' "$temp/blocked"
+cp "$temp/probe" probe.mjs
 serve next 3214 bazel run //:dev -- --port 3214
 serve webpack 3216 bazel run //:dev -- --webpack --port 3216
 

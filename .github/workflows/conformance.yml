@@ -17,3 +17,6 @@ jobs:
       - run: npm install --prefix tests --no-audit --no-fund
       - run: npm install --global pnpm@11.21.0
       - run: tests/run.sh
+        env:
+          BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          SAMPLES: ${{ github.event_name == 'workflow_dispatch' && '20' || '5' }}

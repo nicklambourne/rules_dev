@@ -1,0 +1,42 @@
+load("@rules_dev//dev:defs.bzl", "dev_server")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":site.bzl", "site")
+
+genrule(
+    name = "heading",
+    srcs = ["title.txt"],
+    outs = ["generated.html"],
+    cmd = """printf '<h1>%s</h1>\\n' "$$(cat $<)" > $@""",
+)
+
+site(
+    name = "release",
+    body = "body.html",
+    heading = ":heading",
+)
+
+dev_server(
+    name = "dev",
+    app = ":release",
+    command = [
+        "node",
+        "server.mjs",
+    ],
+    data = ["server.mjs"],
+)
+
+filegroup(
+    name = "inputs",
+    srcs = [":dev"],
+    output_group = "dev_inputs",
+)
+
+sh_test(
+    name = "contract_test",
+    srcs = ["contract_test.sh"],
+    data = [
+        "body.html",
+        ":inputs",
+        ":release",
+    ],
+)

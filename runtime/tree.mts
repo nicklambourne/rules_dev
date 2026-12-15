@@ -1,3 +1,4 @@
+import { checker } from './imports.mts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -42,6 +43,7 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
   const app = path.join(workspace, initial.root && check(initial.root))
   const active = path.join(app, '.rules-dev')
   const install = new Set(initial.install.map((p) => path.relative(app, path.join(workspace, check(p)))))
+  let validate: ReturnType<typeof checker>
   let sources = new Set<string>()
   let generated = new Set<string>()
   fs.mkdirSync(app, { recursive: true })
@@ -50,10 +52,13 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
   function sync(p: string) {
     const src = path.join(checkout, initial.root, p)
     const wrapped =
-      /^next[.]config[.](js|mjs)$/.test(p) && fs.existsSync(path.join(app, '.rules-webpack.mjs'))
+      /^next[.]config[.](js|mjs|ts)$/.test(p) && fs.existsSync(path.join(app, '.rules-webpack.mjs'))
     const dest = path.join(app, wrapped ? 'original.' + p : p)
-    if (fs.existsSync(dest) && fs.readFileSync(dest).equals(fs.readFileSync(src))) return false
-    copy(src, dest)
+    const bytes = fs.readFileSync(src)
+    if (fs.existsSync(dest) && fs.readFileSync(dest).equals(bytes)) return false
+    validate?.(p, bytes)
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.writeFileSync(dest, bytes, { mode: fs.statSync(src).mode })
     return true
   }
 
@@ -82,12 +87,18 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
         if (paths.has(dir)) throw Error('File used as directory: ' + dir)
       }
     }
+    const config = ['tsconfig.json', 'jsconfig.json'].find((f) => next.has(f))
+    const checkImport = checker(app, graph, paths, config && path.join(checkout, graph.root, config))
+    if (checkImport) {
+      for (const file of next) checkImport(file, fs.readFileSync(path.join(checkout, graph.root, file)))
+    }
     const changed: string[] = []
     const stage = fs.mkdtempSync(path.join(scratch, 'generation-'))
     try {
       for (const [p, src] of files) {
         const dest = path.join(stage, p)
         copy(src, dest)
+        checkImport?.(p, fs.readFileSync(dest))
         if (!generated.has(p) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(active, p))))
           changed.push(p)
       }
@@ -111,6 +122,7 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
         fs.lutimesSync(path.join(app, p), now, now)
       }
       generated = new Set(files.keys())
+      validate = checkImport
       sources = next
       for (const p of sources) if (!install.has(p) && sync(p)) changed.push(p)
       return changed
