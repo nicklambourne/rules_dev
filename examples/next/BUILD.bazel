@@ -38,9 +38,14 @@ js_library(
 
 js_library(
     name = "site",
-    srcs = glob(["app/**/*.jsx"]),
+    srcs = glob(["app/**/*.jsx"]) + [
+        "jsconfig.json",
+        "next.config.ts",
+        "paths.json",
+    ],
     deps = [
         ":label",
+        ":node_modules/next",
         ":node_modules/react",
         ":tokens_js",
     ],

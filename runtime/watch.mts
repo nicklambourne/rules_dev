@@ -88,6 +88,9 @@ export async function supervise(
     if (triggers.has(file)) return schedule()
     const rel = sources.get(file)
     if (rel) {
+      // A JSON edit can change inherited compiler settings and path mappings.
+      if (state.graph.strict && state.graph.adapter !== 'vite' && rel.endsWith('.json'))
+        return schedule()
       try {
         if (tree.sync(rel)) notify([rel])
       } catch (e) {

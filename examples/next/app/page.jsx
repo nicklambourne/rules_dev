@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { left } from './left'
-import { label } from '../label'
+import { label } from '@ui/label'
 import { right } from './right'
 
 export default function Page() {

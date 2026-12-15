@@ -102,9 +102,10 @@ async function exercise() {
     const source = read(component)
     for (const [statement, denied] of [
       ["import '../theme.js'", '../theme.js'],
+      ["export * from '@ui/theme'", '@ui/theme'],
       ["export { missing } from './absent'", './absent'],
       ["const blocked = import('typescript')", 'typescript'],
-      ["const blocked = require('next')", 'next'],
+      ["const blocked = require('react-dom')", 'react-dom'],
       ['const blocked = import(variable)', '<computed>'],
     ]) {
       const start = fs.statSync(log).size

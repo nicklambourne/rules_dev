@@ -31,12 +31,20 @@ def _inputs_impl(_target, ctx):
 
 generator_inputs = aspect(
     implementation = _inputs_impl,
+    doc = "Follow configured generator dependencies, including private tools and output labels.",
     attr_aspects = ["*"],
     apply_to_generating_rules = True,
 )
 
 def watched_inputs(targets):
-    """Return the source paths discovered by generator_inputs on a label_list."""
+    """Collect authoring inputs without adding them to the application.
+
+    Args:
+        targets: Configured targets on an attribute with the generator_inputs aspect.
+
+    Returns:
+        A depset of execroot-relative paths suitable for DevInfo.watch.
+    """
     return depset(transitive = [t[_Inputs].paths for t in targets if _Inputs in t])
 
 _Ownership = provider(doc = "Configured first-party module ownership.", fields = ["files", "nodes", "inputs"])
@@ -110,9 +118,9 @@ dev_project = rule(
     implementation = _project,
     doc = "Expose an existing source list when the release rule has no DevInfo provider.",
     attrs = {
-        "srcs": attr.label_list(allow_files = True, aspects = [generator_inputs]),
-        "install": attr.label_list(allow_files = True),
-        "root": attr.string(),
+        "srcs": attr.label_list(allow_files = True, aspects = [generator_inputs], doc = "Existing release sources and generated outputs below root."),
+        "install": attr.label_list(allow_files = True, doc = "Package manifests, workspace files, patches and lockfile for the frozen install."),
+        "root": attr.string(doc = "Workspace-relative application directory. Defaults to the workspace root."),
     },
 )
 
@@ -185,14 +193,14 @@ dev_server = rule(
     executable = True,
     doc = "Launch a command in a writable projection of the app target.",
     attrs = {
-        "app": attr.label(mandatory = True, aspects = [_collect]),
-        "root": attr.string(),
-        "data": attr.label_list(allow_files = True, aspects = [generator_inputs]),
+        "app": attr.label(mandatory = True, aspects = [_collect], doc = "The application target providing DevInfo or a supported JS/TS graph."),
+        "root": attr.string(doc = "Workspace-relative application directory. Defaults to the workspace root."),
+        "data": attr.label_list(allow_files = True, aspects = [generator_inputs], doc = "Additional tool inputs such as framework configuration."),
         "setup": attr.label(allow_single_file = True, doc = "Optional Bash environment setup sourced before launch."),
-        "install": attr.label_list(allow_files = True),
-        "command": attr.string_list(),
-        "adapter": attr.string(default = "process", values = ["process", "vite", "next"]),
-        "strict": attr.bool(default = False),
+        "install": attr.label_list(allow_files = True, doc = "Package manifests, workspace files, patches and lockfile for the frozen install."),
+        "command": attr.string_list(doc = "Executable followed by fixed arguments. Defaults to pnpm run dev for process and Next."),
+        "adapter": attr.string(default = "process", values = ["process", "vite", "next"], doc = "Select the runtime integration. Vite uses its programmatic API."),
+        "strict": attr.bool(default = False, doc = "Enforce direct imports for owned modules. Next and process require TypeScript."),
         "_entry": attr.label(default = Label("//runtime:main.mts"), allow_single_file = True),
         "_runtime": attr.label(default = Label("//runtime:files")),
     },

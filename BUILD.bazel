@@ -1,1 +1,28 @@
 exports_files(["LICENSE"])
+
+starlark_doc_extract(
+    name = "dev",
+    src = "//dev:defs.bzl",
+)
+
+starlark_doc_extract(
+    name = "next",
+    src = "//next:defs.bzl",
+    deps = ["//dev:defs.bzl"],
+)
+
+starlark_doc_extract(
+    name = "vite",
+    src = "//vite:defs.bzl",
+    deps = ["//dev:defs.bzl"],
+)
+
+filegroup(
+    name = "docs",
+    srcs = [
+        ":dev",
+        ":next",
+        ":vite",
+    ],
+    visibility = ["//visibility:public"],
+)

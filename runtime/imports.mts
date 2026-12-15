@@ -27,12 +27,31 @@ export function checker(app: string, graph: Graph, files: Set<string>, config?: 
   }
   const options = { moduleResolution: ts.ModuleResolutionKind.Bundler, allowJs: true }
   if (config) {
-    const parsed = ts.readConfigFile(config, ts.sys.readFile)
-    if (parsed.error || parsed.config.extends)
-      throw Error('Strict mode needs a readable, standalone tsconfig or jsconfig')
-    const result = ts.convertCompilerOptionsFromJson(parsed.config.compilerOptions ?? {}, app)
-    if (result.errors.length)
-      throw Error(ts.flattenDiagnosticMessageText(result.errors[0].messageText, '\n'))
+    // Resolve inherited settings as if the candidate tree were already live.
+    // Read project config only from declared sources and package config from
+    // the frozen install. No enumeration or type-checking of the project.
+    const configs = new Set(graph.sources)
+    const directory = path.dirname(config)
+    const physical = (file: string) => {
+      const rel = path.relative(app, file)
+      if (configs.has(rel)) return path.join(directory, rel)
+      return file.includes('/node_modules/') ? file : undefined
+    }
+    const diagnostic = (error) => {
+      throw Error(ts.flattenDiagnosticMessageText(error.messageText, '\n'))
+    }
+    const result = ts.getParsedCommandLineOfConfigFile(
+      path.join(app, path.basename(config)),
+      {},
+      {
+        ...ts.sys,
+        readDirectory: () => [],
+        fileExists: (f) => Boolean(physical(f) && ts.sys.fileExists(physical(f))),
+        readFile: (f) => physical(f) && ts.sys.readFile(physical(f)),
+        onUnRecoverableConfigFileDiagnostic: diagnostic,
+      },
+    )
+    for (const error of result.errors) if (error.code !== 18003) diagnostic(error)
     Object.assign(options, result.options)
   }
   // Resolve against the proposed projection, including files not yet published.
