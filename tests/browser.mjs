@@ -33,7 +33,8 @@ async function exercise() {
     if (!negative && m.type() === 'error' && !m.text().includes('404'))
       console.error(m.text().slice(0, 250))
   })
-  await page.goto(url, { timeout: 120000 })
+  const response = await page.goto(url, { timeout: 120000 })
+  assert.equal(response?.status(), 200, 'Initial page did not compile')
   const button = page.locator('button').first()
   const rendered = (text) =>
     page.waitForFunction((t) => document.querySelector('button')?.innerText.includes(t), text, {

@@ -2,7 +2,21 @@
 
 The browser suite checks state retention, two generated modules, a deliberately partial generator failure, recovery and mixed DOM values. The Vite case edits direct and transitive libraries, rejects undeclared imports and runs both positive and negative production bundles. The process probe adds and removes a file matched by a glob. Browser timings include Playwright polling and React scheduling. Cold installs and compiler caches can dominate the first launch.
 
-## Independent consumers
+## 0.2 release candidate
+
+The [paired Linux run](https://github.com/nicklambourne/rules_dev/actions/runs/49549151082) exercised strict Next and Vite targets. The [raw measurements](tests/linux-0.2-sample.jsonl) include the first edit. All six cases used the same hosted Linux runner, with identical spacing between measured saves. Each source median covers 20 edits. Generation covers three successful edits plus recovery from a deliberate failure.
+
+| Median time to observed DOM | Native source | rules_dev source | rules_dev generation |
+| --- | ---: | ---: | ---: |
+| Vite | 32 ms | 31.5 ms | 339.5 ms |
+| Next.js Turbopack | 31 ms | 31 ms | 290.5 ms |
+| Next.js Webpack | 115 ms | 115 ms | 365 ms |
+
+Matching medians in this sample do not imply identical distributions. The first Webpack edit took 1,172 ms through rules_dev and 620 ms in the native case. The new watcher retains the longer delay for generated changes and avoids adding it to ordinary source edits on supported Webpack versions. Compare each row within a single run. The 0.1 sample below used a different host.
+
+The Next tests reject transitive file access, undeclared packages, nonexistent imports and computed module names. Corrections must reach the page with the original counter value. The process probe also has a startup rejection test. The separate custom-rule example compares the bytes served from the generated projection with the release action output.
+
+## Independent consumers tested with 0.1
 
 These were disposable checkouts. No upstream changes were submitted.
 
@@ -11,7 +25,7 @@ These were disposable checkouts. No upstream changes were submitted.
 
 Both needed explicit exports for workspace install files. Each rendered in Chromium on Linux, reflected an edit and preserved a sentinel on the original window. These checks establish source refresh for those versions and layouts. They do not establish strict ownership or generated-input behaviour in those upstream repositories.
 
-## Linux sample
+## 0.1 Linux sample
 
 One Linux x86-64 run with Node 24.18.1, pnpm 11.21.0, Bazel 9.3.3 and Playwright 1.63.0 driving Chromium in a companion container. The [raw observations](tests/linux-sample.jsonl) record elapsed milliseconds. The fixtures used Vite 8.4.2, Next.js 16.4.6 and React 19.3.1. Two independent workspaces consumed the module via local overrides.
 

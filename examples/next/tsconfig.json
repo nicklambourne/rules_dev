@@ -1,0 +1,12 @@
+{
+  "extends": "./paths.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true
+  },
+  "include": ["app/**/*.jsx", "*.js", "*.ts"]
+}

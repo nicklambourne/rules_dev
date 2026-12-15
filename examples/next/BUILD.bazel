@@ -39,9 +39,9 @@ js_library(
 js_library(
     name = "site",
     srcs = glob(["app/**/*.jsx"]) + [
-        "jsconfig.json",
         "next.config.ts",
         "paths.json",
+        "tsconfig.json",
     ],
     deps = [
         ":label",
