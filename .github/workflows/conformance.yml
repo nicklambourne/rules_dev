@@ -4,7 +4,16 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            isolate: "0"
+          # Use a host that permits unprivileged user namespaces.
+          - runner: ubuntu-22.04
+            isolate: "1"
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       NEXT_TELEMETRY_DISABLED: "1"
@@ -16,9 +25,10 @@ jobs:
           node-version: 24
       - run: npm install --prefix tests --no-audit --no-fund
       - run: npm install --global pnpm@11.21.0
-      - run: command -v bwrap || sudo apt-get install -y bubblewrap
+      - if: matrix.isolate == '1'
+        run: command -v bwrap || sudo apt-get install -y bubblewrap
       - run: tests/run.sh
         env:
-          ISOLATE: "1"
+          ISOLATE: ${{ matrix.isolate }}
           BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
           SAMPLES: ${{ github.event_name == 'workflow_dispatch' && '20' || '5' }}
