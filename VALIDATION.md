@@ -10,3 +10,17 @@ These were disposable checkouts. No upstream changes were submitted.
 * [Aspect Next.js example at 546b4dd](https://github.com/aspect-build/rules_js/tree/546b4dd6b2454c23382d7d8265e4991a3ae9382f/examples/nextjs). Used Bazel 8.5.0, pnpm 10.20.0, Next 15.2.6 and the existing lib target, with the JS and PostCSS configuration. The standalone build generates a config that deliberately rejects development mode. Omitted that target and used the framework defaults.
 
 Both needed explicit exports for workspace install files. Each rendered in Chromium on Linux, reflected an edit and preserved a sentinel on the original window. These checks establish source refresh for those versions and layouts. They do not establish strict ownership or generated-input behaviour in those upstream repositories.
+
+## Linux sample
+
+One Linux x86-64 run with Node 24.18.1, pnpm 11.21.0, Bazel 9.3.3 and Playwright 1.63.0 driving Chromium in a companion container. The [raw observations](tests/linux-sample.jsonl) record elapsed milliseconds. The fixtures used Vite 8.4.2, Next.js 16.4.6 and React 19.3.1. Two independent workspaces consumed the module via local overrides.
+
+| Median save to observed DOM | Native source | rules_dev source | rules_dev generation |
+| --- | ---: | ---: | ---: |
+| Vite | 31 ms | 30 ms | 228 ms |
+| Next.js Turbopack | 31 ms | 31 ms | 157 ms |
+| Next.js Webpack | 98 ms | 180 ms | 281.5 ms |
+
+Each source column uses 20 atomic saves. The driver waited 250 ms before each measured save because native Vite missed a closely spaced replacement in an earlier run. Each generation column uses three successful schema changes and recovery from an intentional failure. Native runs used precomputed outputs. The Webpack projection with generated inputs groups notifications for 80 ms, including ordinary source updates. This is a measurable cost.
+
+These measurements compare the same small components in one environment. One millisecond is below the useful resolution of this browser test. Launch, dependency installation, larger applications, filesystem load and other bundler versions can change the results. The browser suite checks the DOM and state rather than claiming a guarantee that every client always observes a complete generation.

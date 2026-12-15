@@ -35,6 +35,12 @@ let tree: ReturnType<typeof projection>
 let adapter: Awaited<ReturnType<typeof vite>>
 let stop: (() => void) | undefined
 let child: ReturnType<typeof spawn> | undefined
+// Older Vite versions can exit from their own signal handler.
+function removeWorkspace() {
+  process.chdir(checkout!)
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 })
+}
+process.once('exit', removeWorkspace)
 let closing = false
 async function close() {
   if (closing) return
@@ -45,8 +51,8 @@ async function close() {
     process.kill(-child.pid, 'SIGTERM')
     await once(child, 'exit')
   }
-  process.chdir(checkout)
-  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 })
+  removeWorkspace()
+  process.off('exit', removeWorkspace)
 }
 for (const sig of ['SIGTERM', 'SIGINT'])
   process.once(sig, async () => {

@@ -59,6 +59,9 @@ async function exercise() {
     assert.match(await button.innerText(), /^1\|/)
   }
   for (let i = 1; i <= Number(process.env.SAMPLES || 5); i++) {
+    // Space editor saves outside the measured interval. Native Vite's watcher
+    // can coalesce back-to-back renames even after React rendered the first.
+    await delay(250)
     const token = 'app' + String(i).padStart(3, '0')
     await measure('source', component, read(component).replace(/app\d+/, token), token)
   }
