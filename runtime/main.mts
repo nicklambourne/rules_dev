@@ -48,7 +48,9 @@ const checkout = process.env.BUILD_WORKSPACE_DIRECTORY
 if (!checkout) throw Error('Launch with bazel run')
 const initial = load(file)
 const { graph } = initial
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'rules-dev-'))
+// Node resolves modules through real paths. Match their issuer paths even
+// when the temp root is a symlink (for example /var on macOS).
+const scratch = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'rules-dev-'))
 let tree: ReturnType<typeof projection>
 const isolated = flag('--rules-dev-isolate') || graph.isolate
 const build = flag('--rules-dev-build')

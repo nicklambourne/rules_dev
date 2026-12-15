@@ -86,7 +86,10 @@ cp "$temp/app" web/App.tsx
 bash "$temp/tests/vite-transform.sh" "$temp"
 
 cd "$temp/examples/next"
-bazel run //:probe
+# Runtime issuer paths must still match the ownership graph under a symlink.
+mkdir "$temp/scratch"
+ln -s "$temp/scratch" "$temp/scratch-link"
+TMPDIR="$temp/scratch-link" bazel run //:probe
 bazel run //:probe -- --rules-dev-check
 bazel run //:dev -- --rules-dev-build --webpack
 cp app/page.jsx "$temp/page"

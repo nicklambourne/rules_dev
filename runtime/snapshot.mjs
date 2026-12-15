@@ -6,10 +6,10 @@ import path from 'node:path'
 export function readGenerated(files, encoding = null) {
   const root = path.resolve('.rules-dev')
   for (let attempt = 0; attempt < 16; attempt++) {
-    const fd = fs.openSync(root, 'r')
+    let fd, result, failure
     try {
+      fd = fs.openSync(root, 'r')
       const before = fs.fstatSync(fd, { bigint: true })
-      let result, failure
       try {
         result = files.map((file) => {
           if (file.split('/').some((part) => !part || part === '.' || part === '..'))
@@ -22,11 +22,16 @@ export function readGenerated(files, encoding = null) {
       }
       const after = fs.statSync(root, { bigint: true })
       if (before.dev !== after.dev || before.ino !== after.ino) continue
-      if (failure) throw failure
-      return result
+    } catch (error) {
+      // On macOS an open of the directory can race removal of the
+      // exchanged directory. A stable missing member is a real error.
+      if (error.code !== 'ENOENT' || attempt === 15) throw error
+      continue
     } finally {
-      fs.closeSync(fd)
+      if (fd !== undefined) fs.closeSync(fd)
     }
+    if (failure) throw failure
+    return result
   }
   throw Error('Generated files changed during 16 consecutive reads')
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
+import { mock } from 'node:test'
 import { readGenerated } from '../runtime/snapshot.mjs'
 
 const cwd = process.cwd()
@@ -29,6 +30,22 @@ try {
   })
   assert.deepEqual(readGenerated(files, 'utf8'), ['new', 'new'])
   assert.equal(reads, 2)
+  // A directory lookup itself can race retirement of the old generation.
+  for (const method of ['openSync', 'statSync']) {
+    const lookup = mock.method(
+      fs,
+      method,
+      () => {
+        throw Object.assign(Error('retired directory'), { code: 'ENOENT' })
+      },
+      { times: 1 },
+    )
+    try {
+      assert.deepEqual(readGenerated(['a', 'b'], 'utf8'), ['new', 'new'])
+    } finally {
+      lookup.mock.restore()
+    }
+  }
   assert.throws(() => readGenerated(['removed']), { code: 'ENOENT' })
   assert.throws(() => readGenerated(['../next/a']), /Invalid generated path/)
   console.log('Consistent generated reads across an exchange passed')
