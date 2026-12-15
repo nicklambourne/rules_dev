@@ -9,7 +9,7 @@ Bazel determines the files in the application. The framework owns hot module rep
 
 ## Current development branch
 
-The examples in this checkout use the local ruleset. The 0.2.0 archive below predates custom ownership, production checks and worker isolation. To try these features in an existing project, add a temporary Bzlmod override pointing at this checkout alongside your dependency declaration.
+The Vite and Next.js examples use the local ruleset. The process example documents how to select it. The 0.2.0 archive below predates custom ownership, production checks and worker isolation. To try these features in an existing project, add a temporary Bzlmod override pointing at this checkout alongside your dependency declaration.
 
 ```starlark
 local_path_override(module_name = "rules_dev", path = "/absolute/path/to/rules_dev")
@@ -20,7 +20,7 @@ local_path_override(module_name = "rules_dev", path = "/absolute/path/to/rules_d
 Use Linux or macOS with Bash, Bazelisk available as `bazel`, Node 24, pnpm 11.21 and Python 3. The browser tests additionally need Chrome. The examples are independent Bazel workspaces. Stop each server with Ctrl-C.
 
 ```sh
-git clone https://github.com/nicklambourne/rules_dev.git
+git clone --branch codex/ownership-isolation https://github.com/nicklambourne/rules_dev.git
 cd rules_dev/examples/vite
 bazel run //:dev -- --port 5193
 ```
@@ -35,10 +35,16 @@ Open [localhost:5193](http://localhost:5193), click the counter and change the b
 
 ## Add to an existing workspace
 
-Track the [Bazel Central Registry submission for 0.2.0](https://github.com/bazelbuild/bazel-central-registry/pull/12386). If your registry does not yet resolve it, copy the complete, integrity-pinned declaration from the [0.2.0 release](https://github.com/nicklambourne/rules_dev/releases/tag/v0.2.0). Once available from the registry only the dependency declaration is needed.
+For [release 0.2.0](https://github.com/nicklambourne/rules_dev/releases/tag/v0.2.0), use this complete Bzlmod declaration. Registry submission is on hold. To use the development branch, replace the archive override with the local override above.
 
 ```starlark
 bazel_dep(name = "rules_dev", version = "0.2.0")
+archive_override(
+    module_name = "rules_dev",
+    integrity = "sha256-3c3sg2WSAY49WN7/CQMWjyOTwdQdc4TbNZ7ay3e7ii4=",
+    strip_prefix = "rules_dev-0.2.0",
+    urls = ["https://github.com/nicklambourne/rules_dev/releases/download/v0.2.0/rules_dev-0.2.0.tar.gz"],
+)
 ```
 
 For a Vite application at the workspace root, point the rule at the existing JS or TS target. Include the configuration and dependency installation inputs that the tool needs.
@@ -73,7 +79,7 @@ Launch either target with `bazel run //:dev`. The [integration guide](docs/integ
 | File membership, BUILD or loaded Starlark | Refresh the configured manifest and subscriptions. The browser may reload. |
 | Lockfile, install configuration, startup flags or branch | Restart the dev command. |
 
-Strict Vite checks are on by default. Strict Next and process checks need TypeScript and an ownership graph. A custom release rule can preserve the ownership of its JS dependencies and describe files it owns directly. A flat source list still provides application membership only.
+Strict Vite checks are on by default. On the development branch, set `strict = True` for Next and process targets and include TypeScript in the installation. Bazel target edges take precedence. For a flat application, the [package checks](docs/integration.md#flat-applications) use existing declared package manifests. A single package gives no information about internal library boundaries.
 
 ## Check a Next.js app
 

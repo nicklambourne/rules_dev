@@ -2,7 +2,7 @@
 
 The [release rule](site.bzl) combines an authored body with a generated heading. It exports the same inputs through `DevInfo`. The [dev target](BUILD.bazel) maps the generated file to `header.html` for a [small HTTP server](server.mjs). No package installation or framework is involved.
 
-This example uses a plain `bazel_dep` to test registry resolution. Before the version reaches your registry, use the complete override from the [release](https://github.com/nicklambourne/rules_dev/releases/tag/v0.2.0) or add the following to the [example module](MODULE.bazel) when running from this checkout.
+Add the following to the [example module](MODULE.bazel) to use this checkout. For a standalone copy, use the [pinned archive override](../../README.md#add-to-an-existing-workspace).
 
 ```starlark
 local_path_override(module_name = "rules_dev", path = "../..")

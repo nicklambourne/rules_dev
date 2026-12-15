@@ -33,3 +33,28 @@ for id in './tokens/colors' 'react' 'geojson'; do
   fi
   grep -F "to $id in flat/index.ts" "$1/flat-error"
 done
+
+# Simulate Next externalizing an installed server package. Both allowed and
+# disallowed imports must still pass through the actual loader's owner check.
+pnpm install --frozen-lockfile --ignore-scripts
+cp "$1/runtime/requests.mjs" .rules-requests.mjs
+cp "$1/runtime/resolution.mjs" .rules-resolution.mjs
+cp "$1/runtime/turbo.cjs" .rules-turbo.cjs
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+const app = process.cwd()
+process.env.RULES_DEV_OWNERS = app + '/owners.json'
+const nodes = [{ label: '//:site', paths: ['server.ts'], npm: ['react'], deps: [] }]
+writeFileSync(process.env.RULES_DEV_OWNERS, JSON.stringify({ app, nodes }))
+const { default: loader } = await import('./.rules-turbo.cjs')
+const load = (id) => new Promise((resolve, reject) => loader.call({
+  resourcePath: app + '/server.ts',
+  context: app,
+  async: () => (err, code) => err ? reject(err) : resolve(code),
+  getResolve: () => async () => { throw Error('external') },
+}, 'import "' + id + '"'))
+assert.equal(await load('react'), 'import "react"')
+await assert.rejects(load('react-dom'), /Undeclared import/)
+await assert.rejects(load('./theme.js'), /external/)
+JS

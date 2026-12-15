@@ -121,12 +121,19 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
           }
         : node,
     )
+    const authored = new Map<string, Buffer>()
     if (graph.strict && !nodes.length) {
       if (initial.nodes.length) throw Error('Bazel ownership was removed. Restart bazel run.')
       const manifests = new Map<string, string>()
       for (const file of [...install, ...next]) {
-        if (!file.startsWith('../') && path.basename(file) === 'package.json')
-          manifests.set(file, fs.readFileSync(path.join(checkout, graph.root, file), 'utf8'))
+        if (file.startsWith('../') || path.basename(file) !== 'package.json') continue
+        // Installation inputs are frozen until restart. Use the same bytes
+        // for package permissions and the manifest visible to the worker.
+        const bytes = fs.readFileSync(
+          path.join(install.has(file) ? app : path.join(checkout, graph.root), file),
+        )
+        authored.set(file, bytes)
+        manifests.set(file, bytes.toString())
       }
       nodes.push(...packageOwners(graph.target, manifests, [...next, ...files.keys()]))
     }
@@ -138,12 +145,11 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
         if (paths.has(dir)) throw Error('File used as directory: ' + dir)
       }
     }
-    const authored = new Map<string, Buffer>()
     const entries: [string, string][] = []
     if (validate) {
       for (const file of next) {
         if (!/\.([cm]?[jt]sx?|json)$/.test(file)) continue
-        const bytes = fs.readFileSync(path.join(checkout, graph.root, file))
+        const bytes = authored.get(file) ?? fs.readFileSync(path.join(checkout, graph.root, file))
         authored.set(file, bytes)
         entries.push([file, bytes.toString()])
       }

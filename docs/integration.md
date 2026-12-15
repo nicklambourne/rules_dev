@@ -78,9 +78,18 @@ For a complete example see [the custom probe](../examples/next/probe.bzl). It at
 The graph records paths, direct library edges and direct npm labels for each module owner. In a graph with multiple targets, a library reachable only via another library remains a transitive dependency.
 
 * Vite checks imports during resolution, including the Vite production build. Files with no owner, HTML, tool configuration, virtual IDs, custom resolvers and runtime-computed imports do not carry the same guarantee.
-* Next and process targets can set `strict = True`. Include TypeScript in the projected installation. The launcher parses owned JS, JSX, TS and TSX modules before startup and before publishing edits. It checks import declarations, re-exports, literal dynamic imports and ordinary require calls. It rejects nonliteral calls. Node built-ins are allowed. Declare configuration modules with their owning library and include inherited configuration files in the graph. For aliases inherited from a base file in Next, use a TypeScript configuration. Next's Webpack integration can ignore inheritance in a JS configuration.
-* TypeScript resolution uses the projected paths, including inherited aliases. Node 24 also checks actual file resolutions from owned importers through a preload hook, including indirect calls made with `createRequire`. Explicit Next Webpack mode checks first-party resources after resolution. Framework-injected packages use source-level npm checks. Turbopack relies on source checks for bundled modules. Virtual modules, compiled framework code, custom loaders and arbitrary filesystem reads can fall outside import checks. A blocked edit logs the importing target and line. Save a valid edit to recover.
-* A flat filegroup or DevInfo projection cannot supply direct import ownership. Keep strict mode off for those projections. Prefer the original source target when a macro also emits a compiled JS target that shadows TS sources.
+* Next and process targets can set `strict = True`. Include TypeScript in the projected installation. A persistent checker parses owned JS, JSX, TS and TSX modules before startup and before publishing edits. It checks import declarations, re-exports, literal dynamic imports and ordinary require calls. It rejects nonliteral calls. Node built-ins are allowed. Declare configuration modules with their owning library and include inherited configuration files in the graph. For aliases inherited from a base file in Next, use a TypeScript configuration. Next's Webpack integration can ignore inheritance in a JS configuration.
+* TypeScript resolution uses the proposed files, including inherited aliases and explicitly mapped assets such as stylesheets. A type-only import may use a declared `@types` package. That declaration grants no runtime access. Node 24 checks resolved files from owned importers through a preload hook, including indirect calls made with `createRequire`.
+* Next Webpack checks first-party resources after resolution. Framework-injected packages use source-level npm checks. On Next 16.4.6, the Turbopack adapter runs a loader on first-party JS and TS files. It asks the bundler's resolver about literal runtime imports, so a bundler alias redirecting a legal import to an undeclared library fails the build. If resolution fails for a bare specifier, an installed Node package can still satisfy a declared dependency externalized by Next. Type-only imports have no runtime edge.
+* A failed source check prints the importer and line, leaving the previous version active. Bundler errors surface during compilation. Save a valid edit to recover. Virtual modules, compiled framework code, custom transforms and arbitrary filesystem reads can fall outside import checks.
+
+### Flat applications
+
+When a filegroup or `DevInfo` has no ownership nodes, strict mode requires the app's `package.json` in the declared install or source inputs. Include nested manifests if they define additional boundaries. Only declared manifests at or below the app root participate. No extra development manifest is needed.
+
+Each authored file and each generated child belongs to its nearest package. Direct dependencies, development dependencies, peer dependencies and optional dependencies allow package imports. An edge to a different projected package requires its name in those dependencies. Duplicate names fail validation. Changing an installation manifest requires a restart.
+
+For example, if the app depends on `ui` and only `ui` depends on `tokens`, an import from the app directly into `tokens` fails, even by relative path. See the [flat application test](../tests/flat.sh). Within one package there is no finer boundary to infer. Supply the original JS or TS targets or export ownership from the release rule for finer checks. Package permissions never fill gaps in a Bazel ownership graph.
 
 ## Production checks
 
@@ -90,12 +99,12 @@ The graph records paths, direct library edges and direct npm labels for each mod
 
 ## Worker isolation
 
-Set `isolate = True` on the existing target or pass `--rules-dev-isolate` for one launch. The supervisor keeps the checkout and Bazel access. The frozen install and worker run with a new home, temporary storage and a minimal environment. The Vite worker receives change notifications through a pipe. The server stays alive across edits. Missing platform support stops launch.
+Set `isolate = True` on the existing target or pass `--rules-dev-isolate` for one launch. The supervisor keeps the checkout and Bazel access. The frozen install, TypeScript checker and server run with a new home, temporary storage and a minimal environment. The Vite worker receives change notifications through a pipe. The server stays alive across edits. Missing platform support stops launch.
 
-* Linux requires Python 3 and `bwrap` with unprivileged user namespaces. The worker has a private process namespace, a writable scratch mount and read-only system libraries, tools and certificate paths. Test the host policy before relying on isolation in a container.
+* Linux requires Python 3 and `bwrap` with unprivileged user namespaces. The worker has a private process namespace, a writable projection and private home and read-only system libraries, tools and certificate paths. Test the host policy before relying on isolation in a container.
 * macOS uses `/usr/bin/sandbox-exec` to restrict file data reads and writes directly on the host. This experimental backend has no VM file-sharing overhead. It allows metadata queries and uses the host process namespace.
 * Both modes retain networking for dependency installation, browser traffic and application services. The worker receives `LANG`, `TERM` and `NEXT_TELEMETRY_DISABLED` when present, plus launcher-generated paths and import settings. It has no checkout environment, user pnpm store or developer home. Expect a cold install. Use a directly installed Node 24 and pnpm rather than a version manager that needs files under your home directory.
-* This is a guard against accidental undeclared file access in trusted projects. Bazel, repository setup and the supervisor (including TypeScript loaded for validation) remain trusted on the host. The worker can write its projection. System runtime directories are visible. This mode does not contain hostile repositories or provide network isolation.
+* This is a guard against accidental undeclared file access in trusted projects. Bazel, repository setup and the supervisor remain trusted on the host. The supervisor sends proposed source bytes to the checker over a pipe and never loads project TypeScript. The worker can write its projection. System runtime directories are visible. This mode does not contain hostile repositories or provide network isolation.
 
 ## Generated data and watching
 
@@ -103,7 +112,7 @@ The launcher asks Bazel for build files to watch, then uses the configured manif
 
 Output updates require Python 3 and a local filesystem supporting directory exchange on Linux or macOS. Existing logical links point into the active generation. Separate reads can straddle an exchange. Adding and removing links and framework rendering happen separately. This is not a transactional guarantee across browser requests.
 
-Explicit `--webpack` with generated inputs wraps the projected Next config in scratch. Generated-file changes keep an aggregation window of at least 80 ms. Recognised Watchpack implementations use the app's normal timing for source edits. Other implementations keep the conservative delay. The adapter also preserves stable generated module paths on Linux. JavaScript and TypeScript configurations are supported. Restart after changing the Next config.
+Strict Next targets and Webpack targets with generated inputs wrap the projected Next config in scratch. Use JavaScript or TypeScript that Node 24 can load with type stripping. Isolated Webpack development uses a memory cache to avoid disk snapshot probes outside the projection. On Webpack, generated-file changes keep an aggregation window of at least 80 ms. Recognised Watchpack implementations use the app's normal timing for source edits. Other implementations keep the conservative delay. The adapter also preserves stable generated module paths on Linux. Restart after changing the Next config.
 
 ## Diagnosis
 
