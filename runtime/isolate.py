@@ -16,7 +16,12 @@ def linux(readable, scratch):
     ]
     for path in readable:
         args.extend(["--ro-bind", path, path])
-    return args + ["--bind", scratch, scratch, "--chdir", os.getcwd(), "--"]
+    # Only the projection and the worker's private home are writable.
+    return args + [
+        "--ro-bind", scratch, scratch,
+        "--bind", workspace, workspace, "--bind", home, home,
+        "--chdir", os.getcwd(), "--",
+    ]
 
 
 def macos(readable, scratch):
@@ -30,14 +35,18 @@ def macos(readable, scratch):
 (version 1)
 (allow default)
 (deny file-read-data file-write*)
-(allow file-read-data (literal "/") %s)
-(allow file-read-data file-write* (subpath (param "WORK")) (literal "/dev/null"))
+(allow file-read-data (literal "/") (subpath (param "WORK")) %s)
+(allow file-write* (subpath (param "APP")) (subpath (param "HOME")))
+(allow file-read-data file-write* (literal "/dev/null"))
 """ % " ".join(paths)
-    return ["/usr/bin/sandbox-exec", "-D", "WORK=" + scratch, *params, "-p", profile]
+    return ["/usr/bin/sandbox-exec", "-D", "WORK=" + scratch, "-D", "APP=" + workspace, "-D", "HOME=" + home, *params, "-p", profile]
 
 
 scratch, *command = sys.argv[1:]
 scratch = os.path.realpath(scratch)
+workspace = os.path.join(scratch, "workspace")
+home = os.path.join(scratch, "home")
+os.makedirs(home, exist_ok=True)
 system = [
     "/bin", "/usr/bin", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/share",
     "/etc/ld.so.cache", "/etc/hosts", "/etc/nsswitch.conf", "/etc/resolv.conf",
@@ -74,5 +83,5 @@ env = {k: os.environ[k] for k in ("LANG", "TERM", "NEXT_TELEMETRY_DISABLED") if 
 if "RULES_DEV_OWNERS" in os.environ:
     env["RULES_DEV_OWNERS"] = os.environ["RULES_DEV_OWNERS"]
     env["NODE_OPTIONS"] = os.environ["NODE_OPTIONS"]
-env.update(HOME=scratch, TMPDIR=scratch, PATH=tools + ":/usr/bin:/bin")
+env.update(HOME=home, TMPDIR=home, RULES_DEV_ISOLATED="1", PATH=tools + ":/usr/bin:/bin")
 os.execvpe(command[0], command, env)

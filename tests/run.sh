@@ -2,6 +2,7 @@
 # Run in disposable copies so test edits never touch a developer's sources.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+node tests/packages.mjs
 driver="$PWD/tests/browser.mjs"
 temp=$(mktemp -d "${TMPDIR:-/tmp}/rules-dev-tests.XXXXXX")
 pid=
@@ -110,7 +111,14 @@ if bazel run //:dev -- --rules-dev-build --webpack >"$temp/redirect" 2>&1; then
     exit 1
 fi
 grep 'Undeclared import.*@ui/label' "$temp/redirect"
+echo "export default { turbopack: { resolveAlias: { '@ui/label': './theme.js' } } }" > next.config.ts
+if bazel run //:dev -- --rules-dev-build >"$temp/turbo-redirect" 2>&1; then
+    echo 'Turbopack accepted a redirect to an undeclared module' >&2
+    exit 1
+fi
+grep 'Undeclared import.*@ui/label' "$temp/turbo-redirect"
 cp "$temp/config" next.config.ts
+bazel run //:dev -- --rules-dev-build
 cp probe.mjs "$temp/probe"
 echo "import './theme.js'" >> probe.mjs
 if bazel run //:probe >"$temp/blocked" 2>&1; then
@@ -138,3 +146,6 @@ if [[ ${BENCHMARK:-0} == 1 ]]; then
         fi
     done
 fi
+
+cd "$temp/examples/next"
+bash "$temp/tests/flat.sh" "$temp"

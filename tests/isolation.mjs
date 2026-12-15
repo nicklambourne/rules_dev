@@ -16,6 +16,11 @@ for (const name of [outside, 'outside-link']) {
   assert.throws(() => fs.readFileSync(name), /EACCES|EPERM|ENOENT/)
   assert.throws(() => fs.openSync(name, 'r+'), /EACCES|EPERM|ENOENT/)
 }
+// Worker state is writable. Supervisor-owned runtime files must be read-only.
+assert.throws(
+  () => fs.openSync(path.join(os.homedir(), '..', 'resolution.mjs'), 'r+'),
+  /EACCES|EPERM|EROFS/,
+)
 const nested = `const fs = require('node:fs')
 require('node:assert').throws(() => fs.readFileSync(process.argv[1]), /EACCES|EPERM|ENOENT/)`
 execFileSync(process.execPath, ['-e', nested, outside])

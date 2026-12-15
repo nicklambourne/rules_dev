@@ -70,7 +70,7 @@ export async function supervise(
         dirty = false
       }
       const previous = tree.graph.nodes
-      const changed = tree.publish(update)
+      const changed = await tree.publish(update)
       state = update
       const ownershipChanged = JSON.stringify(previous) !== JSON.stringify(tree.graph.nodes)
       notify(changed, structural || ownershipChanged ? tree.graph : undefined)
@@ -83,7 +83,7 @@ export async function supervise(
     }
   }
 
-  function onChange(file: string, event: string) {
+  async function onChange(file: string, event: string) {
     if (installs.has(file)) return log('Dependency inputs changed. Restart bazel run.')
     const name = path.basename(file)
     if (configs.has(file) || /^(BUILD(\.bazel)?|MODULE.bazel|.*\.bzl)$/.test(name))
@@ -95,7 +95,7 @@ export async function supervise(
       if (state.graph.strict && state.graph.adapter !== 'vite' && rel.endsWith('.json'))
         return schedule()
       try {
-        if (tree.sync(rel)) notify([rel])
+        if (await tree.sync(rel)) notify([rel])
       } catch (e) {
         if (e.code === 'ENOENT') schedule(true)
         else log(e.message)

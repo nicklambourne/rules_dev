@@ -2,26 +2,38 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import type { Validate } from './tree.mts'
 import { once } from 'node:events'
 import { load, projection } from './tree.mts'
 import { supervise } from './watch.mts'
 import { pathToFileURL } from 'node:url'
 
-function configureWebpack(args: string[], build: boolean) {
+let wrappedConfig: string | undefined
+function configureNext(args: string[], build: boolean) {
   const script =
     JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts?.[build ? 'build' : 'dev'] || ''
-  if (![...args, ...script.split(/\s+/)].includes('--webpack')) return
+  const webpack = [...args, ...script.split(/\s+/)].includes('--webpack')
+  if (!webpack && !graph.strict) return
+  const adapter = webpack ? 'webpack' : 'turbo'
   const config = ['next.config.mjs', 'next.config.js', 'next.config.ts'].find((f) => fs.existsSync(f))
   let original = 'const original = {}'
   if (config) {
+    wrappedConfig = config
     fs.renameSync(config, 'original.' + config)
     original = 'import original from "./original.' + config + '"'
   }
-  fs.copyFileSync(path.join(import.meta.dirname, 'resolution.mjs'), '.rules-resolution.mjs')
-  fs.copyFileSync(path.join(import.meta.dirname, 'webpack.mjs'), '.rules-webpack.mjs')
+  const copy = (file: string, dest: string) =>
+    fs.copyFileSync(path.join(import.meta.dirname, file), dest, fs.constants.COPYFILE_EXCL)
+  copy('resolution.mjs', '.rules-resolution.mjs')
+  if (!webpack) {
+    for (const file of ['requests.mjs', 'turbo.cjs']) copy(file, '.rules-' + file)
+  }
+  copy(adapter + '.mjs', '.rules-next.mjs')
   fs.writeFileSync(
     'next.config.mjs',
-    original + '\nimport { wrap } from "./.rules-webpack.mjs"\nexport default wrap(original)\n',
+    original + '\nimport { wrap } from "./.rules-next.mjs"\nexport default wrap(original)\n',
+    { flag: 'wx' },
   )
 }
 
@@ -54,10 +66,37 @@ function launch(command: string[]) {
 
 function writeOwners() {
   if (!graph.strict || vite) return
-  fs.writeFileSync(owners + '.tmp', JSON.stringify({ app: tree.app, nodes: tree.graph.nodes }), {
+  // The generated wrapper has no user imports. The moved configuration
+  // retains the source target's direct dependencies at its runtime path.
+  const nodes = wrappedConfig
+    ? tree.graph.nodes.map((node) => ({
+        ...node,
+        paths: node.paths.map((p) => (p === wrappedConfig ? 'original.' + p : p)),
+      }))
+    : tree.graph.nodes
+  fs.writeFileSync(owners + '.tmp', JSON.stringify({ app: tree.app, nodes }), {
     flag: 'wx',
   })
   fs.renameSync(owners + '.tmp', owners)
+}
+let validator: ReturnType<typeof spawn> | undefined
+function startValidator(): Validate {
+  const [cmd, ...options] = launch(['node', path.join(runtime, 'imports.mts')])
+  const proc = spawn(cmd, options, { stdio: ['pipe', 'pipe', 'inherit'] })
+  validator = proc
+  const replies = createInterface({ input: proc.stdout })[Symbol.asyncIterator]()
+  proc.stdin.on('error', () => proc.kill())
+  return async (entries, graph, paths) => {
+    // readline also splits on Unicode line and paragraph separators.
+    const message = JSON.stringify({ entries, graph, paths })
+      .replaceAll('\u2028', '\\u2028')
+      .replaceAll('\u2029', '\\u2029')
+    proc.stdin.write(message + '\n')
+    const reply = await replies.next()
+    if (reply.done) throw Error('Import validator stopped. Restart bazel run.')
+    const result = JSON.parse(reply.value)
+    if (result !== true) throw Error(result)
+  }
 }
 let stop: (() => void) | undefined
 let child: ReturnType<typeof spawn> | undefined
@@ -72,6 +111,7 @@ async function close() {
   if (closing) return
   closing = true
   stop?.()
+  validator?.kill()
   if (child?.pid && child.exitCode === null && child.signalCode === null) {
     process.kill(-child.pid, 'SIGTERM')
     await once(child, 'exit')
@@ -90,11 +130,25 @@ try {
   if (vite && onceOnly) {
     if (isolated && args.includes('--outDir'))
       throw Error('Isolated builds cannot export --outDir. Use --rules-dev-build to verify the bundle.')
-    if (build && !args.includes('--outDir')) args.push('--outDir', path.join(scratch, 'dist'))
+    if (build && !args.includes('--outDir'))
+      args.push('--outDir', path.join(scratch, 'workspace', 'dist'))
   }
-  tree = projection(scratch, checkout, graph)
+  let validate: Validate
+  tree = projection(
+    scratch,
+    checkout,
+    graph,
+    graph.strict && !vite ? (...args) => validate(...args) : undefined,
+  )
   if (isolated) {
-    for (const name of ['node-hooks.mjs', 'resolution.mjs', 'vite.mts', 'vite-worker.mts'])
+    for (const name of [
+      'node-hooks.mjs',
+      'resolution.mjs',
+      'requests.mjs',
+      'imports.mts',
+      'vite.mts',
+      'vite-worker.mts',
+    ])
       fs.copyFileSync(path.join(import.meta.dirname, name), path.join(scratch, name))
   }
   if (graph.install.length) {
@@ -110,12 +164,14 @@ try {
     execFileSync(cmd, options, { cwd: tree.workspace, stdio: 'inherit', env: installEnv })
   }
   process.chdir(tree.app)
-  tree.publish(initial)
+  if (graph.strict && !vite) validate = startValidator()
+  await tree.publish(initial)
   if (check) {
+    validator?.kill()
     console.error('[rules_dev] import checks passed for ' + graph.target)
   } else {
     if (graph.adapter === 'next' && (graph.strict || Object.keys(graph.outputs).length))
-      configureWebpack(args, build)
+      configureNext(args, build)
     if (!onceOnly) {
       stop = await supervise(initial, tree, checkout, scratch, (files, update) => {
         if (update) writeOwners()

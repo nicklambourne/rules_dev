@@ -28,6 +28,10 @@ export function wrap(original) {
             },
           })
         }
+        // Each launch has a fresh workspace. Persisting a cache there buys
+        // nothing and snapshots probe paths outside the sandbox on macOS.
+        if (context.dev && process.env.RULES_DEV_ISOLATED && result.cache?.type === 'filesystem')
+          result.cache = { type: 'memory' }
         const options = result.watchOptions || {}
         // Watchpack emits change before scheduling its aggregate timer. Each
         // compilation creates a new watcher. Keep the safe timeout for unknown

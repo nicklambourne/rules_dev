@@ -1,6 +1,7 @@
 filegroup(
     name = "files",
     srcs = glob([
+        "*.cjs",
         "*.mts",
         "*.mjs",
         "*.py",

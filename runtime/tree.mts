@@ -1,4 +1,4 @@
-import { checker } from './imports.mts'
+import { packageOwners } from './packages.mts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -39,7 +39,9 @@ function copy(src: string, dest: string) {
   fs.copyFileSync(src, dest, fs.constants.COPYFILE_FICLONE)
 }
 
-export function projection(scratch: string, checkout: string, initial: Graph) {
+export type Validate = (entries: [string, string][], graph?: Graph, paths?: string[]) => Promise<void>
+
+export function projection(scratch: string, checkout: string, initial: Graph, validate?: Validate) {
   const workspace = path.join(scratch, 'workspace')
   const app = path.join(workspace, initial.root && check(initial.root))
   const active = path.join(app, '.rules-dev')
@@ -47,26 +49,46 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
     initial.install.map((p) => path.relative(app, path.join(workspace, check(p)))),
   )
   let current = initial
-  let validate: ReturnType<typeof checker>
   let sources = new Set<string>()
   let generated = new Set<string>()
   fs.mkdirSync(app, { recursive: true })
   for (const p of initial.install) copy(path.join(checkout, p), path.join(workspace, p))
 
-  function sync(p: string) {
+  // Do not follow links left by a tool when writing a projected source.
+  function checkParents(dest: string) {
+    for (let d = path.dirname(dest); d !== workspace; d = path.dirname(d)) {
+      if (fs.lstatSync(d, { throwIfNoEntry: false })?.isSymbolicLink())
+        throw Error('Symlink in projection: ' + d)
+    }
+  }
+
+  async function sync(p: string, checked?: Buffer) {
     const src = path.join(checkout, initial.root, p)
     const wrapped =
-      /^next[.]config[.](js|mjs|ts)$/.test(p) && fs.existsSync(path.join(app, '.rules-webpack.mjs'))
+      /^next[.]config[.](js|mjs|ts)$/.test(p) && fs.existsSync(path.join(app, '.rules-next.mjs'))
     const dest = path.join(app, wrapped ? 'original.' + p : p)
-    const bytes = fs.readFileSync(src)
+    checkParents(dest)
+    if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink())
+      throw Error('Symlink in projection: ' + dest)
+    const bytes = checked ?? fs.readFileSync(src)
     if (fs.existsSync(dest) && fs.readFileSync(dest).equals(bytes)) return false
-    validate?.(p, bytes)
+    if (validate && !checked && /\.[cm]?[jt]sx?$/.test(p)) await validate([[p, bytes.toString()]])
+    checkParents(dest)
     fs.mkdirSync(path.dirname(dest), { recursive: true })
-    fs.writeFileSync(dest, bytes, { mode: fs.statSync(src).mode })
+    const fd = fs.openSync(
+      dest,
+      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW,
+      fs.statSync(src).mode,
+    )
+    try {
+      fs.writeFileSync(fd, bytes)
+    } finally {
+      fs.closeSync(fd)
+    }
     return true
   }
 
-  function publish({ graph, execroot }: ReturnType<typeof load>) {
+  async function publish({ graph, execroot }: ReturnType<typeof load>) {
     for (const key of ['root', 'adapter', 'command', 'install', 'strict', 'isolate'] as const) {
       if (JSON.stringify(graph[key]) !== JSON.stringify(initial[key]))
         throw Error(key + ' changed. Restart bazel run.')
@@ -99,6 +121,15 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
           }
         : node,
     )
+    if (graph.strict && !nodes.length) {
+      if (initial.nodes.length) throw Error('Bazel ownership was removed. Restart bazel run.')
+      const manifests = new Map<string, string>()
+      for (const file of [...install, ...next]) {
+        if (!file.startsWith('../') && path.basename(file) === 'package.json')
+          manifests.set(file, fs.readFileSync(path.join(checkout, graph.root, file), 'utf8'))
+      }
+      nodes.push(...packageOwners(graph.target, manifests, [...next, ...files.keys()]))
+    }
     graph = { ...graph, nodes }
     const paths = new Set([...next, ...files.keys(), ...install])
     for (const p of paths) {
@@ -107,10 +138,15 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
         if (paths.has(dir)) throw Error('File used as directory: ' + dir)
       }
     }
-    const config = ['tsconfig.json', 'jsconfig.json'].find((f) => next.has(f))
-    const checkImport = checker(app, graph, paths, config && path.join(checkout, graph.root, config))
-    if (checkImport) {
-      for (const file of next) checkImport(file, fs.readFileSync(path.join(checkout, graph.root, file)))
+    const authored = new Map<string, Buffer>()
+    const entries: [string, string][] = []
+    if (validate) {
+      for (const file of next) {
+        if (!/\.([cm]?[jt]sx?|json)$/.test(file)) continue
+        const bytes = fs.readFileSync(path.join(checkout, graph.root, file))
+        authored.set(file, bytes)
+        entries.push([file, bytes.toString()])
+      }
     }
     const changed: string[] = []
     const stage = fs.mkdtempSync(path.join(scratch, 'generation-'))
@@ -118,20 +154,27 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
       for (const [p, src] of files) {
         const dest = path.join(stage, p)
         copy(src, dest)
-        checkImport?.(p, fs.readFileSync(dest))
+        if (validate && /\.[cm]?[jt]sx?$/.test(p)) entries.push([p, fs.readFileSync(dest, 'utf8')])
         if (!generated.has(p) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(active, p))))
           changed.push(p)
       }
+      if (validate) await validate(entries, graph, [...paths])
       if (changed.length || files.size !== generated.size) {
         if (fs.existsSync(active)) {
           execFileSync('python3', [path.join(import.meta.dirname, 'exchange.py'), stage, active])
         } else fs.renameSync(stage, active)
       }
-      for (const p of sources) if (!next.has(p) && !install.has(p)) fs.unlinkSync(path.join(app, p))
-      for (const p of generated) if (!files.has(p)) fs.unlinkSync(path.join(app, p))
+      function remove(p: string) {
+        const dest = path.join(app, p)
+        checkParents(dest)
+        fs.unlinkSync(dest)
+      }
+      for (const p of sources) if (!next.has(p) && !install.has(p)) remove(p)
+      for (const p of generated) if (!files.has(p)) remove(p)
       for (const p of files.keys()) {
         if (generated.has(p)) continue
         const link = path.join(app, p)
+        checkParents(link)
         fs.mkdirSync(path.dirname(link), { recursive: true })
         fs.symlinkSync(path.relative(path.dirname(link), path.join(active, p)), link)
       }
@@ -142,20 +185,30 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
         fs.lutimesSync(path.join(app, p), now, now)
       }
       generated = new Set(files.keys())
-      validate = checkImport
       sources = next
-      for (const p of sources) if (!install.has(p) && sync(p)) changed.push(p)
+      for (const p of sources) if (!install.has(p) && (await sync(p, authored.get(p)))) changed.push(p)
       current = graph
       return changed
     } finally {
       fs.rmSync(stage, { recursive: true, force: true })
     }
   }
+  // Only one edit or full publication may be awaiting validation. Bazel
+  // builds themselves run outside this queue, so edits stay responsive.
+  let tail = Promise.resolve()
+  function enqueue<T>(action: () => Promise<T>) {
+    const next = tail.then(action)
+    tail = next.then(
+      () => {},
+      () => {},
+    )
+    return next
+  }
   return {
     workspace,
     app,
-    publish,
-    sync,
+    publish: (update: ReturnType<typeof load>) => enqueue(() => publish(update)),
+    sync: (p: string) => enqueue(() => sync(p)),
     get graph() {
       return current
     },

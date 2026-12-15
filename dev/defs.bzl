@@ -196,7 +196,9 @@ def _server(ctx):
         if not file.is_source:
             fail("Declare generated inputs through the application: %s" % file)
     if ctx.attr.strict and not nodes:
-        fail("Strict imports require an ownership graph from a JS/TS target")
+        package = (info.root + "/" if info.root else "") + "package.json"
+        if package not in [f.short_path for f in sources + install]:
+            fail("Strict imports require an ownership graph or a declared %s" % package)
     manifest = ctx.actions.declare_file(ctx.label.name + ".dev.json")
     ctx.actions.write(manifest, json.encode({
         "version": 1,
