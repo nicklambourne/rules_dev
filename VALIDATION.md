@@ -2,6 +2,20 @@
 
 The browser suite checks state retention, two generated modules, a deliberately partial generator failure, recovery and mixed DOM values. The Vite case edits direct and transitive libraries, rejects undeclared imports and runs both positive and negative production bundles. The process probe adds and removes a file matched by a glob. Browser timings include Playwright polling and React scheduling. Cold installs and compiler caches can dominate the first launch.
 
+## 0.2.0 release
+
+[Linux conformance](https://github.com/nicklambourne/rules_dev/actions/runs/49550907760) and the [paired benchmark](https://github.com/nicklambourne/rules_dev/actions/runs/49550907380) passed on the [release commit](https://github.com/nicklambourne/rules_dev/tree/v0.2.0). The [raw observations](tests/linux-0.2.0.jsonl) include 20 source saves for each case, including the first edit. The generated column includes three successful edits and recovery from an intentional failure.
+
+| Median time to observed DOM | Native source | rules_dev source | rules_dev generation |
+| --- | ---: | ---: | ---: |
+| Vite | 31 ms | 31 ms | 390 ms |
+| Next.js Turbopack | 31 ms | 31 ms | 321 ms |
+| Next.js Webpack | 148.5 ms | 157 ms | 480.5 ms |
+
+Webpack showed an 8.5 ms median gap in this run. The candidate run below had equal Webpack medians. These are individual paired runs and include framework scheduling. Use the benchmark on your own workload before predicting latency.
+
+The [custom process example](examples/process) also ran as a clean consumer on macOS arm64 with Bazel 8.5.0 and 9.3.3. It resolved the release archive through the [staged registry entry](https://github.com/bazelbuild/bazel-central-registry/pull/12386). The contract test passed and the launcher returned byte-identical HTML to the release action on both versions.
+
 ## 0.2 release candidate
 
 The [paired Linux run](https://github.com/nicklambourne/rules_dev/actions/runs/49549151082) exercised strict Next and Vite targets. The [raw measurements](tests/linux-0.2-sample.jsonl) include the first edit. All six cases used the same hosted Linux runner, with identical spacing between measured saves. Each source median covers 20 edits. Generation covers three successful edits plus recovery from a deliberate failure.

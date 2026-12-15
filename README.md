@@ -27,7 +27,7 @@ Open [localhost:5193](http://localhost:5193), click the counter and change the b
 
 ## Add to an existing workspace
 
-The first version submitted for registry distribution is 0.2.0. If your registry does not yet resolve it, copy the complete, integrity-pinned declaration from the [0.2.0 release](https://github.com/nicklambourne/rules_dev/releases/tag/v0.2.0). Once available from the registry only the dependency declaration is needed.
+Track the [Bazel Central Registry submission for 0.2.0](https://github.com/bazelbuild/bazel-central-registry/pull/12386). If your registry does not yet resolve it, copy the complete, integrity-pinned declaration from the [0.2.0 release](https://github.com/nicklambourne/rules_dev/releases/tag/v0.2.0). Once available from the registry only the dependency declaration is needed.
 
 ```starlark
 bazel_dep(name = "rules_dev", version = "0.2.0")
@@ -69,7 +69,7 @@ Strict Vite checks are on by default. Strict Next and process checks are opt-in 
 
 ## Performance and verification
 
-In one Linux run with 20 source edits per case, the median delay from save to observed DOM was 31.5 ms for Vite, 31 ms for Turbopack and 115 ms for Webpack. The corresponding native medians were 32, 31 and 115 ms. Startup and generator latency are separate. See the [raw observations and test conditions](VALIDATION.md).
+On the 0.2.0 release commit, the median delay from save to observed DOM over 20 Linux source edits was 31 ms for Vite, 31 ms for Turbopack and 157 ms for Webpack. The corresponding native medians were 31, 31 and 148.5 ms. Startup and generator latency are separate. See the [raw observations and test conditions](VALIDATION.md).
 
 ```sh
 # From the repository root

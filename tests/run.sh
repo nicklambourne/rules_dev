@@ -53,6 +53,7 @@ serve() {
 cd "$temp/examples/process"
 echo 'local_path_override(module_name = "rules_dev", path = "../..")' >> MODULE.bazel
 bazel test //:contract_test --test_output=errors
+bazel build //:release
 bazel run //:dev -- --check > "$temp/rendered"
 cmp bazel-bin/release.html "$temp/rendered"
 
