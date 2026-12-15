@@ -14,6 +14,11 @@ stop_server() {
 }
 cleanup() {
     stop_server
+    for workspace in "$temp/examples/vite" "$temp/examples/next"; do
+        if [[ -L "$workspace/bazel-bin" ]]; then
+            (cd "$workspace" && bazel shutdown) || true
+        fi
+    done
     rm -rf "$temp"
 }
 trap cleanup EXIT

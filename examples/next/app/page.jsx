@@ -1,12 +1,14 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { left } from './left'
 import { right } from './right'
 
 export default function Page() {
   const [count, setCount] = useState(0)
+  const [ready, setReady] = useState(false)
+  useEffect(() => setReady(true), [])
   return (
-    <button onClick={() => setCount(count + 1)}>
+    <button disabled={!ready} onClick={() => setCount(count + 1)}>
       {count}|app000|{left}|{right}
     </button>
   )
