@@ -1,0 +1,7 @@
+module(name = "next_demo")
+
+bazel_dep(name = "rules_dev", version = "0.1.0")
+local_path_override(
+    module_name = "rules_dev",
+    path = "../..",
+)

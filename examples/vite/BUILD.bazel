@@ -1,0 +1,15 @@
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@rules_dev//vite:defs.bzl", "vite_dev")
+
+npm_link_all_packages()
+
+vite_dev(
+    name = "dev",
+    app = "//web",
+    data = ["vite.config.mjs"],
+    install = [
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+    ],
+)

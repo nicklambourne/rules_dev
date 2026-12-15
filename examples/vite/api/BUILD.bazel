@@ -1,0 +1,25 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+
+genrule(
+    name = "generate",
+    srcs = ["schema"],
+    outs = [
+        "left.ts",
+        "right.ts",
+    ],
+    cmd = """
+        v=$$(cat $<)
+        echo "export const left = '$$v'" > $(RULEDIR)/left.ts
+        if [ "$$v" = fail ]; then echo "Invalid schema" >&2; exit 1; fi
+        echo "export const right = '$$v'" > $(RULEDIR)/right.ts
+    """,
+)
+
+ts_project(
+    name = "api",
+    srcs = [":generate"],
+    declaration = True,
+    transpiler = "tsc",
+    tsconfig = {"compilerOptions": {"module": "ESNext"}},
+    visibility = ["//visibility:public"],
+)

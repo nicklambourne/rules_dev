@@ -1,0 +1,31 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+
+ts_project(
+    name = "web",
+    srcs = glob([
+        "*.tsx",
+        "*.ts",
+    ]),
+    assets = [
+        "index.html",
+        "style.css",
+    ],
+    declaration = True,
+    transpiler = "tsc",
+    tsconfig = {"compilerOptions": {
+        "target": "ES2020",
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "strict": True,
+        "jsx": "react-jsx",
+    }},
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//api",
+        "//lib",
+    ],
+)

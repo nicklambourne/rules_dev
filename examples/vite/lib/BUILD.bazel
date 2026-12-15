@@ -1,0 +1,15 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+
+ts_project(
+    name = "lib",
+    srcs = ["shared.ts"],
+    declaration = True,
+    transpiler = "tsc",
+    tsconfig = {"compilerOptions": {
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "strict": True,
+    }},
+    visibility = ["//visibility:public"],
+    deps = ["//core"],
+)

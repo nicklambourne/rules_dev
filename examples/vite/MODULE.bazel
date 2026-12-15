@@ -1,0 +1,23 @@
+module(name = "hmrlab")
+
+bazel_dep(name = "aspect_rules_js", version = "3.6.1")
+
+npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
+npm.npm_translate_lock(
+    name = "npm",
+    pnpm_lock = "//:pnpm-lock.yaml",
+)
+use_repo(npm, "npm")
+
+bazel_dep(name = "aspect_rules_ts", version = "3.10.1")
+
+typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
+typescript.deps(version = "5.9.3")
+use_repo(typescript, "npm_typescript")
+
+bazel_dep(name = "bazel_lib", version = "3.7.0")
+bazel_dep(name = "rules_dev", version = "0.1.0")
+local_path_override(
+    module_name = "rules_dev",
+    path = "../..",
+)

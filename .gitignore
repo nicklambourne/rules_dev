@@ -1,0 +1,5 @@
+bazel-*
+.next/
+.DS_Store
+MODULE.bazel.lock
+node_modules

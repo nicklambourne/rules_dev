@@ -1,0 +1,11 @@
+filegroup(
+    name = "files",
+    srcs = glob([
+        "*.mts",
+        "*.mjs",
+        "*.py",
+    ]),
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["main.mts"])

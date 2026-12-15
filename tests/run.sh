@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Run in disposable copies so test edits never touch a developer's sources.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+driver="$PWD/tests/browser.mjs"
+temp=$(mktemp -d "${TMPDIR:-/tmp}/rules-dev-tests.XXXXXX")
+pid=
+stop_server() {
+    if [[ -n "$pid" ]]; then
+        kill -TERM "$pid" 2>/dev/null || true
+        wait "$pid" || true
+        pid=
+    fi
+}
+cleanup() {
+    stop_server
+    rm -rf "$temp"
+}
+trap cleanup EXIT
+git ls-files -z | tar -cf - --null -T - | tar xf - -C "$temp"
+
+serve() {
+    local mode=$1 port=$2
+    shift 2
+    local log="$temp/$mode.log"
+    if (echo > /dev/tcp/localhost/"$port") 2>/dev/null; then
+        echo "Test port $port already in use" >&2
+        exit 1
+    fi
+    local start=$SECONDS
+    "$@" >"$log" 2>&1 &
+    pid=$!
+    until (echo > /dev/tcp/localhost/"$port") 2>/dev/null; do
+        if ! kill -0 "$pid" 2>/dev/null || (( SECONDS-start > 300 )); then
+            tail -60 "$log"
+            exit 1
+        fi
+        sleep .2
+    done
+    echo "$mode listening after $((SECONDS-start)) seconds"
+    RULES_DEV_TEST_ROOT="$PWD" node "$driver" "$mode" "http://localhost:$port" "$log" || {
+        tail -60 "$log"
+        exit 1
+    }
+    stop_server
+}
+
+cd "$temp/examples/vite"
+serve vite 5193 bazel run //:dev -- --port 5193
+bazel run //:dev -- --build --outDir "$temp/dist"
+test -s "$temp/dist/index.html"
+cp web/App.tsx "$temp/app"
+echo "import '../core/base.js'" >> web/App.tsx
+if bazel run //:dev -- --build --outDir "$temp/negative" >"$temp/negative.log" 2>&1; then
+    echo 'An undeclared transitive import passed the production build' >&2
+    exit 1
+fi
+grep 'Undeclared import' "$temp/negative.log"
+cp "$temp/app" web/App.tsx
+
+cd "$temp/examples/next"
+bazel run //:probe
+serve next 3214 bazel run //:dev -- --port 3214
+serve webpack 3216 bazel run //:dev -- --webpack --port 3216
+
+if [[ ${BENCHMARK:-0} == 1 ]]; then
+    export SOURCE_ONLY=1
+    for framework in vite next; do
+        cd "$temp/examples/$framework"
+        bazel build //:dev --output_groups=dev_inputs
+        pnpm install --frozen-lockfile
+        if [[ "$framework" == vite ]]; then
+            cp -L bazel-bin/api/{left,right}.ts api/
+            serve vite-native 5194 node node_modules/vite/bin/vite.js --port 5194
+        else
+            cp -L bazel-bin/app/{left,right}.js app/
+            serve next-native 3217 node node_modules/next/dist/bin/next dev --port 3217
+            serve webpack-native 3218 node node_modules/next/dist/bin/next dev --webpack --port 3218
+        fi
+    done
+fi

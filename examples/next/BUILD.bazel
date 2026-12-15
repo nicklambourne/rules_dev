@@ -1,0 +1,41 @@
+load("@rules_dev//dev:defs.bzl", "dev_project", "dev_server")
+load("@rules_dev//next:defs.bzl", "next_dev")
+
+genrule(
+    name = "tokens",
+    srcs = ["schema"],
+    outs = [
+        "app/left.js",
+        "app/right.js",
+    ],
+    cmd = """
+        v=$$(cat $<)
+        echo "export const left = '$$v'" > $(RULEDIR)/app/left.js
+        if [ "$$v" = fail ]; then echo 'Invalid schema' >&2; exit 1; fi
+        echo "export const right = '$$v'" > $(RULEDIR)/app/right.js
+    """,
+)
+
+dev_project(
+    name = "site",
+    srcs = glob(["app/**/*.jsx"]) + [":tokens"],
+    install = [
+        "package.json",
+        "pnpm-lock.yaml",
+    ],
+)
+
+next_dev(
+    name = "dev",
+    app = ":site",
+)
+
+dev_server(
+    name = "probe",
+    app = ":site",
+    command = [
+        "node",
+        "probe.mjs",
+    ],
+    data = ["probe.mjs"],
+)
