@@ -2,7 +2,7 @@
 
 ## Choose the input contract
 
-* Use a `js_library` or `ts_project` target when the build already describes first-party modules and dependencies. The aspect follows common `srcs`, `assets`, `deps`, `data` and `tools` edges. Set `root` to the workspace-relative app directory. All projected sources must be below it.
+* Use a `js_library` or `ts_project` target when the build already describes first-party modules and dependencies. The aspect follows common `app`, `srcs`, `assets`, `deps`, `data` and `tools` edges. Set `root` to the workspace-relative app directory. All projected sources must be below it.
 * Use [DevInfo](../dev/defs.bzl) when your rule stages a release tree or maps outputs from other packages. Derive the provider from the same inputs as the release action. The runnable target requests the manifest and generated files without building the release artifact. See the [working Starlark example](../examples/process/site.bzl).
 * For a macro with a shared source expression, use `dev_project`. Pass the same source list to the release rule and the projection. This supports filegroups and generated files below the app root.
 
@@ -38,6 +38,7 @@ Load `dev_server`, `dev_project`, `DevInfo`, `generator_inputs` and `watched_inp
 | `install` | Additional workspace files for the frozen install |
 | `data` | Extra tool inputs below root, including generated configuration |
 | `strict` | Check declared imports. Defaults to true for Vite and false otherwise. |
+| `isolate` | Require OS filesystem restrictions for installation and the worker. Defaults to false. |
 | `command` | Process or Next executable followed by fixed arguments, defaulting to `["pnpm", "run", "dev"]` |
 | `setup` | Optional trusted Bash file sourced before Node starts |
 | `adapter` | `process`, `next` or `vite`. The macros set this explicitly. |
@@ -56,14 +57,45 @@ Process and Next targets forward arguments after `--`. Vite uses the installed p
 
 Attach `generator_inputs` to the rule attributes selecting generated outputs. Supply their targets to `watched_inputs`. For nonstandard generators, ensure every authoring input and tool needed for invalidation is represented. Declare generated modules and tree artifacts as outputs, never by scanning the convenience symlinks in the checkout. Avoid collisions with authored inputs, package manifests, `.rules-dev`, `node_modules` and framework output.
 
+### Preserve ownership
+
+The `dev_graph` aspect follows the configured application edges through a `DevInfo` wrapper. Ownership is joined to the release projection by Bazel File identity. A generated file can move to a new logical path. A tree owner covers exactly the files contributed by that artifact, even when a tree is mounted at the root. Other files under the same directory retain their original owners.
+
+A wrapper that simply projects library inputs needs no new owner. A custom rule with its own modules can return `DevOwnershipInfo` alongside `DevInfo`. Populate it from the release rule's existing attributes. The following fragment assumes a rule that owns an entry file and a generated directory and has one direct application dependency.
+
+```starlark
+DevOwnershipInfo(
+    files = depset([ctx.file.entry, tree]),
+    deps = [ctx.attr.app.label],
+    npm = [],
+)
+```
+
+For a complete example see [the custom probe](../examples/next/probe.bzl). It attaches `dev_graph` to its application attribute and reuses `DevGraphInfo.files` and `DevGraphInfo.inputs` to avoid repeating the source list. Declare directly imported package names in `npm` using existing production dependency information. For JS and TS libraries the aspect derives those names from direct `node_modules/` dependencies.
+
 ## Import boundaries
 
 The graph records paths, direct library edges and direct npm labels for each module owner. In a graph with multiple targets, a library reachable only via another library remains a transitive dependency.
 
 * Vite checks imports during resolution, including the Vite production build. Files with no owner, HTML, tool configuration, virtual IDs, custom resolvers and runtime-computed imports do not carry the same guarantee.
 * Next and process targets can set `strict = True`. Include TypeScript in the projected installation. The launcher parses owned JS, JSX, TS and TSX modules before startup and before publishing edits. It checks import declarations, re-exports, literal dynamic imports and ordinary require calls. It rejects nonliteral calls. Node built-ins are allowed. Declare configuration modules with their owning library and include inherited configuration files in the graph. For aliases inherited from a base file in Next, use a TypeScript configuration. Next's Webpack integration can ignore inheritance in a JS configuration.
-* TypeScript resolution uses the projected paths, including inherited aliases. Custom bundler aliases, loaders, framework-generated code, indirect require calls and arbitrary filesystem reads are outside these checks. A blocked edit logs the importing target and line. Save a valid edit to recover.
+* TypeScript resolution uses the projected paths, including inherited aliases. Node 24 also checks actual file resolutions from owned importers through a preload hook, including indirect calls made with `createRequire`. Explicit Next Webpack mode checks first-party resources after resolution. Framework-injected packages use source-level npm checks. Turbopack relies on source checks for bundled modules. Virtual modules, compiled framework code, custom loaders and arbitrary filesystem reads can fall outside import checks. A blocked edit logs the importing target and line. Save a valid edit to recover.
 * A flat filegroup or DevInfo projection cannot supply direct import ownership. Keep strict mode off for those projections. Prefer the original source target when a macro also emits a compiled JS target that shadows TS sources.
+
+## Production checks
+
+* `bazel run //:dev -- --rules-dev-check` performs the same preflight as a strict Next or process server and exits. It builds the generated inputs, installs dependencies and parses owned modules. It does not run a bundler or observe runtime-only imports.
+* `bazel run //:dev -- --rules-dev-build --webpack` validates the projection and runs `pnpm run build --webpack` once. For other Next or process scripts omit the Webpack flag. Use this in CI to check a real build. The build runs in scratch and its outputs are discarded. An independent production rule still needs its own validation step.
+* Vite resolves imports during bundling. Use `bazel run //:dev -- --build --outDir dist` to retain a portable bundle. In isolation use `--rules-dev-build` to check a temporary bundle. Exporting an arbitrary host output directory is disabled there.
+
+## Worker isolation
+
+Set `isolate = True` on the existing target or pass `--rules-dev-isolate` for one launch. The supervisor keeps the checkout and Bazel access. The frozen install and worker run with a new home, temporary storage and a minimal environment. The Vite worker receives change notifications through a pipe. The server stays alive across edits. Missing platform support stops launch.
+
+* Linux requires Python 3 and `bwrap` with unprivileged user namespaces. The worker has a private process namespace, a writable scratch mount and read-only system libraries, tools and certificate paths. Test the host policy before relying on isolation in a container.
+* macOS uses `/usr/bin/sandbox-exec` to restrict file data reads and writes directly on the host. This experimental backend has no VM file-sharing overhead. It allows metadata queries and uses the host process namespace.
+* Both modes retain networking for dependency installation, browser traffic and application services. The worker receives `LANG`, `TERM` and `NEXT_TELEMETRY_DISABLED` when present, plus launcher-generated paths and import settings. It has no checkout environment, user pnpm store or developer home. Expect a cold install. Use a directly installed Node 24 and pnpm rather than a version manager that needs files under your home directory.
+* This is a guard against accidental undeclared file access in trusted projects. Bazel, repository setup and the supervisor (including TypeScript loaded for validation) remain trusted on the host. The worker can write its projection. System runtime directories are visible. This mode does not contain hostile repositories or provide network isolation.
 
 ## Generated data and watching
 

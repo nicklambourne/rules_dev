@@ -2,8 +2,6 @@
 // indirect require() calls. Only first-party importers have Bazel edges.
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { registerHooks } from 'node:module'
 
 export function ownership(graph) {
   const owners = new Map()
@@ -42,16 +40,4 @@ export function resolution(manifest) {
       return
     throw Error('Undeclared import from ' + from.label + ' to ' + request + ' in ' + relative(issuer))
   }
-}
-
-if (process.env.RULES_DEV_OWNERS && import.meta.filename.endsWith('/resolution.mjs')) {
-  const check = resolution(process.env.RULES_DEV_OWNERS)
-  registerHooks({
-    resolve(request, context, next) {
-      const result = next(request, context)
-      if (context.parentURL?.startsWith('file:') && result.url.startsWith('file:'))
-        check(fileURLToPath(context.parentURL), request, fileURLToPath(result.url))
-      return result
-    },
-  })
 }

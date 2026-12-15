@@ -73,7 +73,7 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
     }
     const next = new Set(graph.sources.map(check))
     const files = new Map<string, string>()
-    const roots = new Map<string, string>()
+    const children = new Map<string, string[]>()
     function visit(src: string, p: string, root: string) {
       if (fs.statSync(src).isDirectory()) {
         for (const child of fs.readdirSync(src))
@@ -82,20 +82,20 @@ export function projection(scratch: string, checkout: string, initial: Graph) {
         if (files.has(check(p)) || next.has(p) || install.has(p) || p === 'package.json')
           throw Error('Conflicting output: ' + p)
         files.set(p, src)
-        roots.set(p, root)
+        children.get(root)!.push(p)
       }
     }
-    for (const [p, file] of Object.entries(graph.outputs)) visit(path.join(execroot, check(file)), p, p)
+    for (const [p, file] of Object.entries(graph.outputs)) {
+      children.set(p, [])
+      visit(path.join(execroot, check(file)), p, p)
+    }
     // Expand only the children of the exact tree artifact. A prefix match
     // would incorrectly claim adjacent authored files and other outputs.
     const nodes = graph.nodes.map((node) =>
       node.trees.length
         ? {
             ...node,
-            paths: [
-              ...node.paths,
-              ...[...files.keys()].filter((p) => node.trees.includes(roots.get(p)!)),
-            ],
+            paths: [...node.paths, ...node.trees.flatMap((root) => children.get(root)!)],
           }
         : node,
     )

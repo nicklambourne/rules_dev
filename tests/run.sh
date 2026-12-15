@@ -70,6 +70,7 @@ restrict=
 if [[ ${ISOLATE:-0} == 1 ]]; then restrict=--rules-dev-isolate; fi
 cd "$temp/examples/vite"
 serve vite 5193 bazel run //:dev -- $restrict --port 5193
+if [[ -n $restrict ]]; then bazel run //:dev -- "$restrict" --rules-dev-build; fi
 bazel run //:dev -- --build --outDir "$temp/dist"
 test -s "$temp/dist/index.html"
 cp web/App.tsx "$temp/app"
@@ -93,6 +94,23 @@ if bazel run //:dev -- --rules-dev-build --webpack >"$temp/blocked-build" 2>&1; 
 fi
 grep 'Undeclared import' "$temp/blocked-build"
 cp "$temp/page" app/page.jsx
+# The source import is legal. A Webpack plugin redirects it after TS resolution.
+cp next.config.ts "$temp/config"
+cat > next.config.ts <<'EOF'
+import { resolve } from 'node:path'
+export default {
+  webpack(config, { webpack }) {
+    config.plugins.push(new webpack.NormalModuleReplacementPlugin(/label[.]js$/, resolve('theme.js')))
+    return config
+  }
+}
+EOF
+if bazel run //:dev -- --rules-dev-build --webpack >"$temp/redirect" 2>&1; then
+    echo 'Webpack accepted a redirect to an undeclared module' >&2
+    exit 1
+fi
+grep 'Undeclared import.*@ui/label' "$temp/redirect"
+cp "$temp/config" next.config.ts
 cp probe.mjs "$temp/probe"
 echo "import './theme.js'" >> probe.mjs
 if bazel run //:probe >"$temp/blocked" 2>&1; then

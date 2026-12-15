@@ -15,4 +15,15 @@ The [configured graph](BUILD.bazel) gives the page direct access to the label mo
 bazel run //:probe
 ```
 
-The process probe uses the same libraries. It briefly creates and removes a new JSX file to check glob discovery. It refuses to overwrite an existing file. Run it in a disposable checkout. The repository test suite makes its own copies.
+The [custom probe rule](probe.bzl) uses the application's configured dependency graph and adds an entry point and a generated directory. The probe imports a module from the relocated tree. It also verifies that Node refuses indirect access to a transitive module and an undeclared npm package. It briefly creates and removes a new JSX file to check glob discovery. It refuses to overwrite an existing file. Run it in a disposable checkout. The repository test suite makes its own copies.
+
+
+## Production and isolation
+
+```sh
+bazel run //:dev -- --rules-dev-check
+bazel run //:dev -- --rules-dev-build --webpack
+bazel run //:dev -- --rules-dev-isolate --port 3214
+```
+
+The first command checks imports before startup. The second runs the production build and discards the temporary output. The third keeps the server running with restricted filesystem access. See [worker requirements](../../docs/integration.md#worker-isolation). The glob probe deliberately edits the checkout from its process, so run that probe in portable mode.

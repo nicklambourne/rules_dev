@@ -54,7 +54,9 @@ function launch(command: string[]) {
 
 function writeOwners() {
   if (!graph.strict || vite) return
-  fs.writeFileSync(owners + '.tmp', JSON.stringify({ app: tree.app, nodes: tree.graph.nodes }))
+  fs.writeFileSync(owners + '.tmp', JSON.stringify({ app: tree.app, nodes: tree.graph.nodes }), {
+    flag: 'wx',
+  })
   fs.renameSync(owners + '.tmp', owners)
 }
 let stop: (() => void) | undefined
@@ -85,14 +87,14 @@ for (const sig of ['SIGTERM', 'SIGINT'])
 try {
   if (check && (build || !graph.strict || vite))
     throw Error('Use --rules-dev-check alone on a strict Next or process target. Use --build for Vite.')
-  if (vite && isolated && onceOnly) {
-    if (args.includes('--outDir'))
+  if (vite && onceOnly) {
+    if (isolated && args.includes('--outDir'))
       throw Error('Isolated builds cannot export --outDir. Use --rules-dev-build to verify the bundle.')
-    args.push('--outDir', path.join(scratch, 'dist'))
+    if (build && !args.includes('--outDir')) args.push('--outDir', path.join(scratch, 'dist'))
   }
   tree = projection(scratch, checkout, graph)
   if (isolated) {
-    for (const name of ['resolution.mjs', 'vite.mts', 'vite-worker.mts'])
+    for (const name of ['node-hooks.mjs', 'resolution.mjs', 'vite.mts', 'vite-worker.mts'])
       fs.copyFileSync(path.join(import.meta.dirname, name), path.join(scratch, name))
   }
   if (graph.install.length) {
@@ -103,7 +105,9 @@ try {
       '--frozen-lockfile',
       ...(store ? ['--store-dir', store] : []),
     ])
-    execFileSync(cmd, options, { cwd: tree.workspace, stdio: 'inherit' })
+    const installEnv = { ...process.env }
+    delete installEnv.RULES_DEV_OWNERS
+    execFileSync(cmd, options, { cwd: tree.workspace, stdio: 'inherit', env: installEnv })
   }
   process.chdir(tree.app)
   tree.publish(initial)
@@ -125,7 +129,7 @@ try {
     const env = { ...process.env }
     if (graph.strict && !vite) {
       env.RULES_DEV_OWNERS = owners
-      const preload = '--import=' + pathToFileURL(path.join(runtime, 'resolution.mjs')).href
+      const preload = '--import=' + pathToFileURL(path.join(runtime, 'node-hooks.mjs')).href
       env.NODE_OPTIONS = !isolated && env.NODE_OPTIONS ? env.NODE_OPTIONS + ' ' + preload : preload
     } else {
       delete env.RULES_DEV_OWNERS

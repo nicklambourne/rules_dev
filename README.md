@@ -7,6 +7,14 @@ Run a persistent Vite, Next.js or custom development server from a Bazel target.
 
 Bazel determines the files in the application. The framework owns hot module replacement and decides when to preserve state. The dev server runs in a disposable, writable workspace, so framework caches and generated types stay out of the checkout.
 
+## Current development branch
+
+The examples in this checkout use the local ruleset. The 0.2.0 archive below predates custom ownership, production checks and worker isolation. To try these features in an existing project, add a temporary Bzlmod override pointing at this checkout alongside your dependency declaration.
+
+```starlark
+local_path_override(module_name = "rules_dev", path = "/absolute/path/to/rules_dev")
+```
+
 ## Try an example
 
 Use Linux or macOS with Bash, Bazelisk available as `bazel`, Node 24, pnpm 11.21 and Python 3. The browser tests additionally need Chrome. The examples are independent Bazel workspaces. Stop each server with Ctrl-C.
@@ -65,7 +73,22 @@ Launch either target with `bazel run //:dev`. The [integration guide](docs/integ
 | File membership, BUILD or loaded Starlark | Refresh the configured manifest and subscriptions. The browser may reload. |
 | Lockfile, install configuration, startup flags or branch | Restart the dev command. |
 
-Strict Vite checks are on by default. Strict Next and process checks are opt-in and require TypeScript plus a graph with module owners. A flat release rule provides application membership only. This tool runs trusted code with the developer's filesystem permissions. It is not an operating-system sandbox.
+Strict Vite checks are on by default. Strict Next and process checks need TypeScript and an ownership graph. A custom release rule can preserve the ownership of its JS dependencies and describe files it owns directly. A flat source list still provides application membership only.
+
+## Check a Next.js app
+
+From the [Next.js example](examples/next), run each command separately.
+
+```sh
+# Validate the declared sources and generated modules without starting Next
+bazel run //:dev -- --rules-dev-check
+# Exercise the project's production script with the same dependency checks
+bazel run //:dev -- --rules-dev-build --webpack
+# Restrict the installer and server to a disposable workspace and system tools
+bazel run //:dev -- --rules-dev-isolate --port 3214
+```
+
+The [isolation guide](docs/integration.md#worker-isolation) covers prerequisites and limits. Linux needs Bubblewrap with working user namespaces. macOS support uses the system sandbox utility and is experimental. The default runs with your normal filesystem permissions. Use trusted repositories and dependencies in either mode.
 
 ## Performance and verification
 
@@ -75,6 +98,7 @@ On the 0.2.0 release commit, the median delay from save to observed DOM over 20 
 # From the repository root
 npm install --prefix tests --no-package-lock
 tests/run.sh
+ISOLATE=1 tests/run.sh
 BENCHMARK=1 SAMPLES=20 tests/run.sh
 bazel build //:docs
 ```
