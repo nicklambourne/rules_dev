@@ -33,7 +33,7 @@ bazel run //:dev -- --rules-dev-lock-imports --port 3214
 bazel run //:dev -- --rules-dev-restart-on-generation --port 3214
 ```
 
-With the import lock, append `import './layout'` to [the page](app/page.jsx). Both files belong to the same target. The terminal reports a new local import and the previous page stays live. Undo that change before the next run.
+With the import lock, append `import './layout'` to [the page](app/page.jsx). Both files belong to the same target. The terminal reports a new local import and the previous page stays live. In a Git checkout, stop the server and run `bazel run //:dev -- --rules-dev-lock-imports=HEAD --rules-dev-check` with that edit still present. It should fail even on a fresh launch. Undo the import and repeat the check before continuing.
 
 With worker restarts enabled, edit the page and check the counter. Set [the schema](schema) to `fail` and verify the old values are still served. Change it to `gen001` and reload once the worker restarts. Both values should be `gen001`. Restore `gen000` when done.
 

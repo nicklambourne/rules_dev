@@ -6,8 +6,17 @@ const check = resolution(process.env.RULES_DEV_OWNERS)
 registerHooks({
   resolve(request, context, next) {
     const result = next(request, context)
-    if (context.parentURL?.startsWith('file:') && result.url.startsWith('file:'))
-      check(fileURLToPath(context.parentURL), request, fileURLToPath(result.url))
+    const issuer = context.parentURL
+    if (!issuer?.startsWith('file:') || !result.url.startsWith('file:')) return result
+    // Avoid converting URLs and probing the manifest for framework and
+    // installed code. Query strings and fragments can contain path text.
+    if (
+      !issuer.includes('?') &&
+      !issuer.includes('#') &&
+      (issuer.includes('/node_modules/') || issuer.includes('/.next/'))
+    )
+      return result
+    check(fileURLToPath(issuer), request, fileURLToPath(result.url))
     return result
   },
 })

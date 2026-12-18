@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline'
 import type { Validate } from './tree.mts'
 import { once } from 'node:events'
 import { load, projection } from './tree.mts'
+import { baseline } from './baseline.mts'
 import { supervise } from './watch.mts'
 import { pathToFileURL } from 'node:url'
 
@@ -53,7 +54,10 @@ const { graph } = initial
 const scratch = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'rules-dev-'))
 let tree: ReturnType<typeof projection>
 const restart = flag('--rules-dev-restart-on-generation')
-const lockImports = flag('--rules-dev-lock-imports')
+const refArg = args.find((arg) => arg.startsWith('--rules-dev-lock-imports='))
+const ref = refArg?.slice('--rules-dev-lock-imports='.length)
+if (refArg) flag(refArg)
+const lockImports = flag('--rules-dev-lock-imports') || ref !== undefined
 let imports: Record<string, string[]> | undefined
 const landlock = flag('--rules-dev-landlock')
 const isolated = flag('--rules-dev-isolate') || graph.isolate || landlock
@@ -98,7 +102,7 @@ function startValidator(): Validate {
   validator = proc
   const replies = createInterface({ input: proc.stdout })[Symbol.asyncIterator]()
   proc.stdin.on('error', () => proc.kill())
-  return async (entries, graph, paths) => {
+  const check: Validate = async (entries, graph, paths) => {
     // readline also splits on Unicode line and paragraph separators.
     const message = JSON.stringify({ entries, graph, paths, lockImports })
       .replaceAll('\u2028', '\\u2028')
@@ -110,6 +114,11 @@ function startValidator(): Validate {
     if (typeof result === 'string') throw Error(result)
     if (graph && result.nodes) graph.nodes = result.nodes
     if (result.locked) imports = result.locked
+  }
+  return async (entries, graph, paths) => {
+    if (ref && graph && !imports)
+      await check(baseline(checkout!, ref, graph, entries), structuredClone(graph), paths)
+    await check(entries, graph, paths)
   }
 }
 let stop: (() => void) | undefined
@@ -168,8 +177,11 @@ for (const sig of ['SIGTERM', 'SIGINT'])
 try {
   if (restart && onceOnly)
     throw Error('Use --rules-dev-restart-on-generation with a persistent dev server')
-  if (lockImports && (!graph.strict || vite || onceOnly))
-    throw Error('Use --rules-dev-lock-imports with a strict Next or process dev server')
+  if (ref === '') throw Error('Expected a Git revision after --rules-dev-lock-imports=')
+  if (lockImports && (!graph.strict || vite || (onceOnly && !ref)))
+    throw Error(
+      'Import locking requires strict Next or process mode and a Git revision for one-shot checks',
+    )
   if (check && (build || !graph.strict || vite))
     throw Error('Use --rules-dev-check alone on a strict Next or process target. Use --build for Vite.')
   if (vite && onceOnly) {
@@ -178,6 +190,9 @@ try {
     if (build && !args.includes('--outDir'))
       args.push('--outDir', path.join(scratch, 'workspace', 'dist'))
   }
+  // State is scoped to one supervisor and survives worker replacement.
+  const stateDir = path.join(scratch, 'home', 'state')
+  if (restart) fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   let validate: Validate | undefined
   tree = projection(
     scratch,
@@ -218,6 +233,7 @@ try {
       'pnpm',
       'install',
       '--frozen-lockfile',
+      ...(isolated ? ['--ignore-scripts'] : []),
       ...(store ? ['--store-dir', store] : []),
     ])
     const installEnv = { ...process.env }
@@ -242,6 +258,8 @@ try {
       '[rules_dev] ' + (onceOnly ? 'building ' : 'serving ') + graph.target + ' in ' + tree.app,
     )
     const env = { ...process.env }
+    if (restart) env.RULES_DEV_STATE_DIR = stateDir
+    else delete env.RULES_DEV_STATE_DIR
     if (graph.strict && !vite) {
       env.RULES_DEV_OWNERS = owners
       const preload = '--import=' + pathToFileURL(path.join(runtime, 'node-hooks.mjs')).href

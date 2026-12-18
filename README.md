@@ -85,8 +85,8 @@ Use [readGenerated](docs/integration.md#read-a-consistent-set-of-generated-files
 
 ## Optional session controls
 
-* [Lock local imports](docs/integration.md#lock-local-imports) with `--rules-dev-lock-imports` on strict Next and process servers. This catches new dependencies even inside a single package. Restart the session to accept a new import.
-* [Restart on generated changes](docs/integration.md#generated-data-and-watching) with `--rules-dev-restart-on-generation` when a server must read one generation throughout its lifetime. Ordinary source edits still use the framework watcher.
+* [Lock local imports](docs/integration.md#lock-local-imports) with `--rules-dev-lock-imports` on strict Next and process servers. This catches new dependencies even inside a single package. Use `--rules-dev-lock-imports=HEAD` to compare against the checked-in sources, including changes made before startup.
+* [Restart on generated changes](docs/integration.md#generated-data-and-watching) with `--rules-dev-restart-on-generation` when a server must read one generation throughout its lifetime. Ordinary source edits still use the framework watcher. Workers can save session state in `RULES_DEV_STATE_DIR`.
 
 ## Check a Next.js app
 

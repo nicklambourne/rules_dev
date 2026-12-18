@@ -144,6 +144,8 @@ for name in ("node", "pnpm"):
 
 readable = sorted({p for p in system if os.path.exists(p)})
 env = {k: os.environ[k] for k in ("LANG", "TERM", "NEXT_TELEMETRY_DISABLED") if k in os.environ}
+if os.environ.get("RULES_DEV_STATE_DIR") == os.path.join(home, "state"):
+    env["RULES_DEV_STATE_DIR"] = os.path.join(home, "state")
 if "RULES_DEV_OWNERS" in os.environ:
     env["RULES_DEV_OWNERS"] = os.environ["RULES_DEV_OWNERS"]
     env["NODE_OPTIONS"] = os.environ["NODE_OPTIONS"]

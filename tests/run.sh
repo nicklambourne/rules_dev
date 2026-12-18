@@ -89,6 +89,20 @@ serve vite-virtual 5206 bazel run //:dev -- $restrict --port 5206
 cp "$temp/vite-config" vite.config.mjs
 
 cd "$temp/examples/next"
+# The disposable repository starts above the Bazel workspace. Generated
+# outputs stay under Bazel control and do not need to be checked into Git.
+git init -q "$temp"
+git add app next.config.ts paths.json tsconfig.json label.js theme.js
+git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgSign=false commit -qm baseline
+bazel run //:dev -- --rules-dev-lock-imports=HEAD --rules-dev-check
+cp app/page.jsx "$temp/clean"
+echo "import './layout'" >> app/page.jsx
+if bazel run //:dev -- --rules-dev-lock-imports=HEAD --rules-dev-check >"$temp/git-error" 2>&1; then
+    echo 'A same-target dependency added before startup passed the Git check' >&2
+    exit 1
+fi
+grep 'New local import app/page.jsx -> app/layout.jsx' "$temp/git-error"
+cp "$temp/clean" app/page.jsx
 # Runtime issuer paths must still match the ownership graph under a symlink.
 mkdir "$temp/scratch"
 ln -s "$temp/scratch" "$temp/scratch-link"
@@ -136,6 +150,15 @@ if bazel run //:probe >"$temp/blocked" 2>&1; then
 fi
 grep 'Undeclared import' "$temp/blocked"
 cp "$temp/probe" probe.mjs
+# Installation under a filesystem policy must skip project lifecycle hooks.
+if [[ -n $restrict ]]; then
+    cp package.json "$temp/package"
+    node -e 'const pkg = require("./package.json")
+      pkg.scripts.postinstall = "exit 99"
+      require("node:fs").writeFileSync("package.json", JSON.stringify(pkg))'
+    bazel run //:dev -- "$restrict" --rules-dev-check
+    cp "$temp/package" package.json
+fi
 serve next 3214 bazel run //:dev -- $restrict --rules-dev-lock-imports --port 3214
 serve webpack 3216 bazel run //:dev -- $restrict --webpack --port 3216
 

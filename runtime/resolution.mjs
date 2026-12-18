@@ -14,21 +14,39 @@ export function ownership(graph) {
 }
 
 export function resolution(manifest) {
-  let owners, app, inode, locked
-  function relative(file) {
-    const p = path.relative(app, file.split('?')[0])
-    return p.startsWith('.rules-dev/') ? p.slice(11) : p
-  }
-  return (issuer, request, resolved) => {
-    if (!issuer || !resolved || issuer.includes('/node_modules/') || issuer.includes('/.next/')) return
-    const current = fs.statSync(manifest).ino
-    if (current !== inode) {
-      const graph = JSON.parse(fs.readFileSync(manifest, 'utf8'))
-      owners = ownership(graph)
-      locked = graph.locked
-      app = graph.app
+  let inode, check
+  function snapshot() {
+    const current = fs.statSync(manifest, { bigint: true })
+    if (current.ino !== inode?.ino || current.ctimeNs !== inode.ctimeNs) {
+      check = checker(JSON.parse(fs.readFileSync(manifest, 'utf8')))
       inode = current
     }
+    return check
+  }
+  function resolve(issuer, request, resolved) {
+    if (!issuer || !resolved || issuer.includes('/node_modules/')) return
+    snapshot()(issuer, request, resolved)
+  }
+  resolve.snapshot = snapshot
+  return resolve
+}
+
+// A synchronous Webpack graph walk can share a single manifest read. Each
+// new walk and each standalone resolution still observes policy changes.
+function checker(graph) {
+  const { app, locked } = graph
+  const owners = ownership(graph)
+  const names = new Map()
+  function relative(file) {
+    file = file.split('?')[0]
+    if (names.has(file)) return names.get(file)
+    const p = path.relative(app, file)
+    const name = p.startsWith('.rules-dev/') ? p.slice(11) : p
+    if (owners.has(name)) names.set(file, name)
+    return name
+  }
+  return (issuer, request, resolved) => {
+    if (issuer.includes('/.next/')) return
     const file = relative(issuer)
     const from = owners.get(file)
     if (!from) return

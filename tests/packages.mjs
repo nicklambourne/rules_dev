@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { projection } from '../runtime/tree.mts'
 import { packageOwners } from '../runtime/packages.mts'
-import { ownership } from '../runtime/resolution.mjs'
+import { ownership, resolution } from '../runtime/resolution.mjs'
 
 const manifests = new Map([
   ['package.json', '{"name":"site","dependencies":{"ui":"workspace:*"}}'],
@@ -36,6 +36,22 @@ assert.throws(() => packageOwners('//:dev', manifests, []), /Duplicate/)
 // manifest until the next frozen install. Source manifests can change live.
 const scratch = mkdtempSync(path.join(tmpdir(), 'rules-dev-packages-'))
 try {
+  // One synchronous compilation sees a stable graph. Later compilations
+  // and standalone lookups must observe revoked permissions immediately.
+  const manifest = path.join(scratch, 'owners.json')
+  const issuer = path.join(scratch, 'index.ts')
+  const target = path.join(scratch, 'ui/src/button.tsx')
+  const graphFor = (deps) => JSON.stringify({ app: scratch, nodes: [{ ...app, deps }, ui] })
+  writeFileSync(manifest, graphFor(app.deps))
+  const check = resolution(manifest)
+  const first = check.snapshot()
+  first(issuer, 'ui', target)
+  writeFileSync(manifest + '.tmp', graphFor([]))
+  renameSync(manifest + '.tmp', manifest)
+  first(issuer, 'ui', target)
+  assert.throws(() => check.snapshot()(issuer, 'ui', target), /Undeclared import/)
+  assert.throws(() => check(issuer, 'ui', target), /Undeclared import/)
+
   const checkout = path.join(scratch, 'checkout')
   mkdirSync(path.join(checkout, 'ui'), { recursive: true })
   const root = path.join(checkout, 'package.json')

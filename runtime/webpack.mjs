@@ -16,16 +16,35 @@ export function wrap(original) {
           const check = resolution(process.env.RULES_DEV_OWNERS)
           result.plugins.push({
             apply(compiler) {
-              // A late plugin may change a resource after afterResolve.
-              // Check the edges Webpack actually connected, before optimization.
               compiler.hooks.compilation.tap('RulesDevImports', (compilation) => {
+                // A loader may inline a local dependency without creating
+                // a module edge. Check the files it registers for watching.
+                const hooks = context.webpack.NormalModule.getCompilationHooks(compilation)
+                hooks.beforeSnapshot.tap('RulesDevImports', (module) => {
+                  const issuer = module.resource
+                  // CSS scanners register every matching file as a watch
+                  // input, including framework configuration and helpers.
+                  if (!issuer || !/\.[cm]?[jt]sx?$/.test(issuer) || issuer.includes('/node_modules/'))
+                    return
+                  for (const file of module.buildInfo.fileDependencies ?? []) {
+                    if (
+                      file !== issuer &&
+                      /\.[cm]?[jt]sx?$/.test(file) &&
+                      !file.includes('/node_modules/')
+                    )
+                      check(issuer, file, file)
+                  }
+                })
+                // A plugin can replace a resource after afterResolve.
+                // Verify final connections before optimization.
                 compilation.hooks.finishModules.tap('RulesDevImports', (modules) => {
+                  const verify = check.snapshot()
                   for (const from of modules) {
                     if (!from.resource || from.resource.includes('/node_modules/')) continue
                     for (const edge of compilation.moduleGraph.getOutgoingConnections(from)) {
                       const file = edge.module?.resource
                       if (file && !file.includes('/node_modules/'))
-                        check(from.resource, edge.dependency?.request ?? file, file)
+                        verify(from.resource, edge.dependency?.request ?? file, file)
                     }
                   }
                 })
@@ -44,7 +63,7 @@ export function wrap(original) {
         }
         // Each launch has a fresh workspace. Persisting a cache there buys
         // nothing and snapshots probe paths outside the sandbox on macOS.
-        if (context.dev && process.env.RULES_DEV_ISOLATED && result.cache?.type === 'filesystem')
+        if (process.env.RULES_DEV_ISOLATED && result.cache?.type === 'filesystem')
           result.cache = { type: 'memory' }
         const options = { ...result.watchOptions }
         // Watchpack scans parents of missing resolution candidates. In a

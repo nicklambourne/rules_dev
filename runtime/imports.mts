@@ -102,7 +102,7 @@ function checker(
           if (locked) {
             if (locked.runtime.get(file)?.has(target) || (types && locked.types.get(file)?.has(target)))
               return
-            throw Error('New local import ' + file + ' -> ' + target + '. Restart to accept it.')
+            throw Error('New local import ' + file + ' -> ' + target + '. Review the import baseline.')
           }
           if (collect) {
             const edges = types ? collect.types : collect.runtime
