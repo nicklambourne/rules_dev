@@ -114,6 +114,7 @@ async function exercise() {
   if (!vite && log) {
     const source = read(component)
     for (const [statement, denied] of [
+      ...(kind === 'next' ? [["import './layout'", 'app/layout.jsx']] : []),
       ["import '../theme.js'", '../theme.js'],
       ["export * from '@ui/theme'", '@ui/theme'],
       ["export { missing } from './absent'", './absent'],
@@ -123,7 +124,9 @@ async function exercise() {
     ]) {
       const start = fs.statSync(log).size
       edit(component, source.replace(/app\d+/, 'bad') + '\n' + statement + '\n')
-      const reason = ' to ' + denied + ' in ' + component
+      const reason = denied === 'app/layout.jsx'
+        ? 'New local import ' + component + ' -> ' + denied
+        : ' to ' + denied + ' in ' + component
       for (let i = 0; i < 150 && !fs.readFileSync(log).subarray(start).toString().includes(reason); i++)
         await delay(100)
       assert.ok(fs.readFileSync(log).subarray(start).toString().includes(reason), reason)

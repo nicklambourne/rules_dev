@@ -14,7 +14,7 @@ export function ownership(graph) {
 }
 
 export function resolution(manifest) {
-  let owners, app, inode
+  let owners, app, inode, locked
   function relative(file) {
     const p = path.relative(app, file.split('?')[0])
     return p.startsWith('.rules-dev/') ? p.slice(11) : p
@@ -25,19 +25,27 @@ export function resolution(manifest) {
     if (current !== inode) {
       const graph = JSON.parse(fs.readFileSync(manifest, 'utf8'))
       owners = ownership(graph)
+      locked = graph.locked
       app = graph.app
       inode = current
     }
-    const from = owners.get(relative(issuer))
+    const file = relative(issuer)
+    const from = owners.get(file)
     if (!from) return
-    const to = owners.get(relative(resolved))
-    if (to && (to === from || from.deps.includes(to.label))) return
+    const target = relative(resolved)
+    const to = owners.get(target)
+    if (to && (to === from || from.deps.includes(to.label))) {
+      // Webpack can process the same resource more than once (e.g. CSS).
+      if (locked && /\.[cm]?[jt]sx?$/.test(file) && file !== target && !locked[file]?.includes(target))
+        throw Error('Unlisted local resolution ' + file + ' -> ' + target)
+      return
+    }
     if (
       !to &&
       resolved.includes('/node_modules/') &&
       from.npm.some((pkg) => request === pkg || request.startsWith(pkg + '/'))
     )
       return
-    throw Error('Undeclared import from ' + from.label + ' to ' + request + ' in ' + relative(issuer))
+    throw Error('Undeclared import from ' + from.label + ' to ' + request + ' in ' + file)
   }
 }

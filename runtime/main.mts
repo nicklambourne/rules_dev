@@ -52,7 +52,11 @@ const { graph } = initial
 // when the temp root is a symlink (for example /var on macOS).
 const scratch = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'rules-dev-'))
 let tree: ReturnType<typeof projection>
-const isolated = flag('--rules-dev-isolate') || graph.isolate
+const restart = flag('--rules-dev-restart-on-generation')
+const lockImports = flag('--rules-dev-lock-imports')
+let imports: Record<string, string[]> | undefined
+const landlock = flag('--rules-dev-landlock')
+const isolated = flag('--rules-dev-isolate') || graph.isolate || landlock
 const build = flag('--rules-dev-build')
 const check = flag('--rules-dev-check')
 const vite = graph.adapter === 'vite'
@@ -62,7 +66,10 @@ const runtime = isolated ? scratch : import.meta.dirname
 
 function launch(command: string[]) {
   return isolated
-    ? ['python3', '-I', path.join(import.meta.dirname, 'isolate.py'), scratch, ...command]
+    ? [
+        'python3', '-I', path.join(import.meta.dirname, 'isolate.py'),
+        scratch, landlock ? 'landlock' : 'native', ...command,
+      ]
     : command
 }
 
@@ -76,7 +83,10 @@ function writeOwners() {
         paths: node.paths.map((p) => (p === wrappedConfig ? 'original.' + p : p)),
       }))
     : tree.graph.nodes
-  fs.writeFileSync(owners + '.tmp', JSON.stringify({ app: tree.app, nodes }), {
+  const locked = wrappedConfig && imports
+    ? { ...imports, ['original.' + wrappedConfig]: imports[wrappedConfig] ?? [] }
+    : imports
+  fs.writeFileSync(owners + '.tmp', JSON.stringify({ app: tree.app, nodes, locked }), {
     flag: 'wx',
   })
   fs.renameSync(owners + '.tmp', owners)
@@ -90,19 +100,47 @@ function startValidator(): Validate {
   proc.stdin.on('error', () => proc.kill())
   return async (entries, graph, paths) => {
     // readline also splits on Unicode line and paragraph separators.
-    const message = JSON.stringify({ entries, graph, paths })
+    const message = JSON.stringify({ entries, graph, paths, lockImports })
       .replaceAll('\u2028', '\\u2028')
       .replaceAll('\u2029', '\\u2029')
     proc.stdin.write(message + '\n')
     const reply = await replies.next()
     if (reply.done) throw Error('Import validator stopped. Restart bazel run.')
     const result = JSON.parse(reply.value)
-    if (graph?.flat && Array.isArray(result)) graph.nodes = result
-    else if (result !== true) throw Error(result)
+    if (typeof result === 'string') throw Error(result)
+    if (graph && result.nodes) graph.nodes = result.nodes
+    if (result.locked) imports = result.locked
   }
 }
 let stop: (() => void) | undefined
 let child: ReturnType<typeof spawn> | undefined
+let paused: Promise<void> | undefined
+async function pauseWorker() {
+  if (!child?.pid || closing) return
+  const pid = child.pid
+  const gate = Promise.withResolvers<void>()
+  paused = gate.promise
+  console.error('[rules_dev] restarting worker for generated inputs')
+  const exited = once(child, 'exit')
+  process.kill(-pid, 'SIGTERM')
+  // The command may be a package manager with a separate server process.
+  // Retire its entire process group before changing the directory.
+  const kill = () => {
+    try {
+      process.kill(-pid, 'SIGKILL')
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error
+    }
+  }
+  const timeout = setTimeout(kill, 5000)
+  try {
+    await exited
+    kill()
+    return gate.resolve
+  } finally {
+    clearTimeout(timeout)
+  }
+}
 // Older Vite versions can exit from their own signal handler.
 function removeWorkspace() {
   process.chdir(checkout!)
@@ -128,6 +166,10 @@ for (const sig of ['SIGTERM', 'SIGINT'])
     process.exit(0)
   })
 try {
+  if (restart && onceOnly)
+    throw Error('Use --rules-dev-restart-on-generation with a persistent dev server')
+  if (lockImports && (!graph.strict || vite || onceOnly))
+    throw Error('Use --rules-dev-lock-imports with a strict Next or process dev server')
   if (check && (build || !graph.strict || vite))
     throw Error('Use --rules-dev-check alone on a strict Next or process target. Use --build for Vite.')
   if (vite && onceOnly) {
@@ -142,6 +184,7 @@ try {
     checkout,
     graph,
     graph.strict ? (...args) => (validate ??= startValidator())(...args) : undefined,
+    restart ? pauseWorker : undefined,
   )
   if (isolated) {
     // Keep the control file outside the readable scratch mount. Verify that
@@ -192,13 +235,12 @@ try {
     if (!onceOnly) {
       stop = await supervise(initial, tree, checkout, scratch, (files, update) => {
         if (update) writeOwners()
-        if (vite) child?.stdin?.write(JSON.stringify({ files, update }) + '\n')
+        if (vite && !paused) child?.stdin?.write(JSON.stringify({ files, update }) + '\n')
       })
     }
     console.error(
       '[rules_dev] ' + (onceOnly ? 'building ' : 'serving ') + graph.target + ' in ' + tree.app,
     )
-    writeOwners()
     const env = { ...process.env }
     if (graph.strict && !vite) {
       env.RULES_DEV_OWNERS = owners
@@ -216,24 +258,33 @@ try {
     const [cmd, ...options] = launch(
       vite ? ['node', path.join(runtime, 'vite-worker.mts')] : [...command, ...args],
     )
-    child = spawn(cmd, options, {
-      env,
-      stdio: vite ? ['pipe', 'inherit', 'inherit'] : 'inherit',
-      detached: true,
-    })
-    if (vite) {
-      child.stdin!.write(
-        JSON.stringify({
-          graph: tree.graph,
-          workspace: tree.workspace,
-          args: build ? ['--build', ...args] : args,
-        }) + '\n',
-      )
-    }
-    const [code] = await once(child, 'exit')
-    if (!closing) {
-      process.exitCode = code ?? 1
-      await close()
+    while (!closing) {
+      writeOwners()
+      child = spawn(cmd, options, {
+        env,
+        stdio: vite ? ['pipe', 'inherit', 'inherit'] : 'inherit',
+        detached: true,
+      })
+      if (vite) {
+        child.stdin!.write(
+          JSON.stringify({
+            graph: tree.graph,
+            workspace: tree.workspace,
+            args: build ? ['--build', ...args] : args,
+          }) + '\n',
+        )
+      }
+      const [code] = await once(child, 'exit')
+      if (paused) {
+        await paused
+        paused = undefined
+        continue
+      }
+      if (!closing) {
+        process.exitCode = code ?? 1
+        await close()
+      }
+      break
     }
   }
 } catch (err) {

@@ -46,7 +46,19 @@ export function wrap(original) {
         // nothing and snapshots probe paths outside the sandbox on macOS.
         if (context.dev && process.env.RULES_DEV_ISOLATED && result.cache?.type === 'filesystem')
           result.cache = { type: 'memory' }
-        const options = result.watchOptions || {}
+        const options = { ...result.watchOptions }
+        // Watchpack scans parents of missing resolution candidates. In a
+        // restricted worker only the projected workspace is watchable.
+        if (
+          context.dev &&
+          process.env.RULES_DEV_ISOLATED &&
+          (!options.ignored || options.ignored instanceof RegExp)
+        ) {
+          const root = path.resolve(process.env.HOME, '../workspace') + path.sep
+          const outside = '^(?!' + RegExp.escape(root) + ')/'
+          const ignore = options.ignored
+          options.ignored = new RegExp(ignore ? outside + '|' + ignore.source : outside, ignore?.flags)
+        }
         // Watchpack emits change before scheduling its aggregate timer. Each
         // compilation creates a new watcher. Keep the safe timeout for unknown
         // implementations and shorten only ordinary source batches.

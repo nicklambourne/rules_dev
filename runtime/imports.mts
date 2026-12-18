@@ -7,9 +7,20 @@ import { requests } from './requests.mjs'
 import { projects } from './projects.mts'
 import { ownership } from './resolution.mjs'
 
+// An optional per-session ceiling on first-party imports. Never learn new
+// permissions from a subsequent edit, regeneration or graph refresh.
+type Edges = Map<string, Set<string>>
+type Imports = { runtime: Edges; types: Edges }
+let locked: Imports | undefined
+
 // Next and arbitrary processes don't share Vite's resolution hooks. Parse the
 // actual candidate bytes before exposing them to either framework watcher.
-function checker(graph: Graph, files: Set<string>, text: Map<string, string>) {
+function checker(
+  graph: Graph,
+  files: Set<string>,
+  text: Map<string, string>,
+  collect?: Imports,
+) {
   const app = process.cwd()
   const config = ['tsconfig.json', 'jsconfig.json'].find((file) => text.has(file))
   const require = createRequire(path.join(app, 'package.json'))
@@ -87,7 +98,19 @@ function checker(graph: Graph, files: Set<string>, text: Map<string, string>) {
       const local = id.startsWith('.') || path.isAbsolute(id)
       if (local || resolved) {
         const to = owners.get(target)
-        if (files.has(target) && to && (to === from || from!.deps.includes(to.label))) return
+        if (files.has(target) && to && (to === from || from!.deps.includes(to.label))) {
+          if (locked) {
+            if (locked.runtime.get(file)?.has(target) || (types && locked.types.get(file)?.has(target)))
+              return
+            throw Error('New local import ' + file + ' -> ' + target + '. Restart to accept it.')
+          }
+          if (collect) {
+            const edges = types ? collect.types : collect.runtime
+            if (!edges.has(file)) edges.set(file, new Set())
+            edges.get(file)!.add(target)
+          }
+          return
+        }
       } else if (from!.npm.some((pkg) => id === pkg || id.startsWith(pkg + '/'))) return
       else if (types && from!.npm.includes('@types/' + id.replace(/^@([^/]+)\//, '$1__'))) return
       deny(node, id)
@@ -101,13 +124,16 @@ function checker(graph: Graph, files: Set<string>, text: Map<string, string>) {
 let active: ReturnType<typeof checker>
 for await (const line of createInterface({ input: process.stdin })) {
   try {
-    const { graph, paths, entries } = JSON.parse(line)
-    const candidate = graph ? checker(graph, new Set(paths), new Map(entries)) : active
+    const { graph, paths, entries, lockImports } = JSON.parse(line)
+    const collect: Imports | undefined =
+      lockImports && !locked ? { runtime: new Map(), types: new Map() } : undefined
+    const candidate = graph ? checker(graph, new Set(paths), new Map(entries), collect) : active
     if (graph?.adapter !== 'vite') for (const [file, text] of entries) candidate(file, text)
     active = candidate
-    process.stdout.write(
-      JSON.stringify(graph?.flat && graph.nodes.length > 1 ? graph.nodes : true) + '\n',
-    )
+    if (collect) locked = collect
+    const nodes = graph?.flat && graph.nodes.length > 1 ? graph.nodes : undefined
+    const edges = collect && Object.fromEntries([...collect.runtime].map(([k, v]) => [k, [...v]]))
+    process.stdout.write(JSON.stringify({ nodes, locked: edges }) + '\n')
   } catch (error) {
     process.stdout.write(JSON.stringify(error.message) + '\n')
   }

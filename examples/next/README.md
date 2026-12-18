@@ -24,6 +24,19 @@ The [probe](probe.mjs) reads both generated files with [readGenerated](../../doc
 
 Temporarily add `turbopack: { resolveAlias: { '@ui/label': './theme.js' } }` to the exported config in [next.config.ts](next.config.ts). Run `bazel run //:dev -- --rules-dev-build`. The source import is allowed, but the loader rejects its resolved destination. Restore the config before continuing. The [test suite](../../tests/run.sh) also exercises a Webpack plugin redirect.
 
+## Try the session controls
+
+Run these separately.
+
+```sh
+bazel run //:dev -- --rules-dev-lock-imports --port 3214
+bazel run //:dev -- --rules-dev-restart-on-generation --port 3214
+```
+
+With the import lock, append `import './layout'` to [the page](app/page.jsx). Both files belong to the same target. The terminal reports a new local import and the previous page stays live. Undo that change before the next run.
+
+With worker restarts enabled, edit the page and check the counter. Set [the schema](schema) to `fail` and verify the old values are still served. Change it to `gen001` and reload once the worker restarts. Both values should be `gen001`. Restore `gen000` when done.
+
 ## Production and isolation
 
 ```sh

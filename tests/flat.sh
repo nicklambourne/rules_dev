@@ -40,9 +40,10 @@ pnpm install --frozen-lockfile --ignore-scripts
 cp "$1/runtime/requests.mjs" .rules-requests.mjs
 cp "$1/runtime/resolution.mjs" .rules-resolution.mjs
 cp "$1/runtime/turbo.cjs" .rules-turbo.cjs
-node --input-type=module <<'JS'
+node --input-type=module - "$1/runtime/imports.mts" <<'JS'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 const app = process.cwd()
 process.env.RULES_DEV_OWNERS = app + '/owners.json'
 const nodes = [{ label: '//:site', paths: ['server.ts'], npm: ['react'], deps: [] }]
@@ -57,6 +58,18 @@ const load = (id) => new Promise((resolve, reject) => loader.call({
 assert.equal(await load('react'), 'import "react"')
 await assert.rejects(load('react-dom'), /Undeclared import/)
 await assert.rejects(load('./theme.js'), /external/)
+
+// A graph refresh cannot promote a type-only dependency to a runtime import.
+const paths = ['server.ts', 'types.ts']
+const graph = { nodes: [{ ...nodes[0], paths }] }
+const initial = { graph, paths, lockImports: true, entries: [['server.ts', 'import type { T } from "./types"']] }
+const changed = { ...initial, entries: [['server.ts', 'import "./types"']] }
+const input = [initial, changed, initial].map((x) => JSON.stringify(x) + '\n').join('')
+const replies = execFileSync(process.execPath, [process.argv[2]], { input, encoding: 'utf8' })
+  .trim().split('\n').map((line) => JSON.parse(line))
+assert.deepEqual(replies[0].locked, {})
+assert.match(replies[1], /New local import/)
+assert.deepEqual(replies[2], {})
 JS
 
 # One npm package can contain several referenced TypeScript projects.

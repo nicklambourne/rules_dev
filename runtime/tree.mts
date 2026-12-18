@@ -42,7 +42,13 @@ function copy(src: string, dest: string) {
 
 export type Validate = (entries: [string, string][], graph?: Graph, paths?: string[]) => Promise<void>
 
-export function projection(scratch: string, checkout: string, initial: Graph, validate?: Validate) {
+export function projection(
+  scratch: string,
+  checkout: string,
+  initial: Graph,
+  validate?: Validate,
+  pause?: () => Promise<(() => void) | undefined>,
+) {
   const workspace = path.join(scratch, 'workspace')
   const app = path.join(workspace, initial.root && check(initial.root))
   const active = path.join(app, '.rules-dev')
@@ -158,6 +164,7 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
       }
     }
     const changed: string[] = []
+    let resume: (() => void) | undefined
     const stage = fs.mkdtempSync(path.join(scratch, 'generation-'))
     try {
       for (const [p, src] of files) {
@@ -172,6 +179,9 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
         /^(ts|js)config\.json$/.test(p) && /"references"\s*:/.test(text)))))
         await validate(entries, graph, [...paths])
       if (changed.length || files.size !== generated.size) {
+        // Stop readers only after a complete, validated generation is ready.
+        // Failed builds and identical outputs leave the worker untouched.
+        resume = await pause?.()
         if (fs.existsSync(active)) {
           execFileSync('python3', [path.join(import.meta.dirname, 'exchange.py'), stage, active])
         } else fs.renameSync(stage, active)
@@ -202,6 +212,7 @@ export function projection(scratch: string, checkout: string, initial: Graph, va
       current = graph
       return changed
     } finally {
+      resume?.()
       fs.rmSync(stage, { recursive: true, force: true })
     }
   }

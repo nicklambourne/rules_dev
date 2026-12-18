@@ -83,6 +83,11 @@ Strict Vite checks are on by default. On the development branch, set `strict = T
 
 Use [readGenerated](docs/integration.md#read-a-consistent-set-of-generated-files) in a Node server when several generated files must come from one generation.
 
+## Optional session controls
+
+* [Lock local imports](docs/integration.md#lock-local-imports) with `--rules-dev-lock-imports` on strict Next and process servers. This catches new dependencies even inside a single package. Restart the session to accept a new import.
+* [Restart on generated changes](docs/integration.md#generated-data-and-watching) with `--rules-dev-restart-on-generation` when a server must read one generation throughout its lifetime. Ordinary source edits still use the framework watcher.
+
 ## Check a Next.js app
 
 From the [Next.js example](examples/next), run each command separately.
@@ -96,7 +101,7 @@ bazel run //:dev -- --rules-dev-build --webpack
 bazel run //:dev -- --rules-dev-isolate --port 3214
 ```
 
-The [isolation guide](docs/integration.md#worker-isolation) covers prerequisites and limits. Linux needs Bubblewrap with working user namespaces. macOS uses the system sandbox utility. An isolated launch checks the host policy before installation. The default runs with your normal filesystem permissions. Use trusted repositories and dependencies in either mode.
+The [isolation guide](docs/integration.md#worker-isolation) covers prerequisites and limits. Linux uses Bubblewrap with user namespaces by default. In a dedicated Linux container with private procfs, use `--rules-dev-landlock` for filesystem restrictions without nested namespaces. macOS uses Seatbelt. An isolated launch checks the host policy before installation. The default runs with your normal filesystem permissions. Use trusted repositories and dependencies in either mode.
 
 ## Performance and verification
 

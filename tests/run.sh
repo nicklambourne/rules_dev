@@ -61,6 +61,7 @@ bazel test //:contract_test --test_output=errors
 bazel build //:release
 bazel run //:dev -- --check > "$temp/rendered"
 cmp bazel-bin/release.html "$temp/rendered"
+node "$temp/tests/restart.mjs"
 if [[ ${ISOLATE:-0} == 1 ]]; then
     echo private > "$temp/outside"
     cp "$temp/tests/isolation.mjs" server.mjs
@@ -135,7 +136,7 @@ if bazel run //:probe >"$temp/blocked" 2>&1; then
 fi
 grep 'Undeclared import' "$temp/blocked"
 cp "$temp/probe" probe.mjs
-serve next 3214 bazel run //:dev -- $restrict --port 3214
+serve next 3214 bazel run //:dev -- $restrict --rules-dev-lock-imports --port 3214
 serve webpack 3216 bazel run //:dev -- $restrict --webpack --port 3216
 
 if [[ ${BENCHMARK:-0} == 1 ]]; then
