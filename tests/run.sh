@@ -65,7 +65,15 @@ node "$temp/tests/restart.mjs"
 if [[ ${ISOLATE:-0} == 1 ]]; then
     echo private > "$temp/outside"
     cp "$temp/tests/isolation.mjs" server.mjs
-    RULES_DEV_CANARY=private bazel run //:dev -- --rules-dev-isolate "$temp/outside"
+    RULES_DEV_CANARY=private APP_EXAMPLE="local db" APP_MODE=test bazel run //:dev -- \
+        --rules-dev-isolate --rules-dev-env=APP_EXAMPLE --rules-dev-env=APP_MODE "$temp/outside"
+    for name in NODE_OPTIONS APP_MISSING_FIXTURE; do
+        if bazel run //:dev -- --rules-dev-isolate "--rules-dev-env=$name" >"$temp/env-error" 2>&1; then
+            echo "Accepted invalid environment request $name" >&2
+            exit 1
+        fi
+        grep -E 'Expected an application variable name|Missing application variable' "$temp/env-error"
+    done
     grep -qx private "$temp/outside"
 fi
 

@@ -109,7 +109,7 @@ def macos(readable, scratch):
     return []
 
 
-scratch, backend, *command = sys.argv[1:]
+scratch, backend, names, *command = sys.argv[1:]
 if backend == "landlock" and sys.platform != "linux":
     raise SystemExit("Landlock requires Linux")
 scratch = os.path.realpath(scratch)
@@ -144,6 +144,8 @@ for name in ("node", "pnpm"):
 
 readable = sorted({p for p in system if os.path.exists(p)})
 env = {k: os.environ[k] for k in ("LANG", "TERM", "NEXT_TELEMETRY_DISABLED") if k in os.environ}
+if names:
+    env.update({key: os.environ[key] for key in names.split(",")})
 if os.environ.get("RULES_DEV_STATE_DIR") == os.path.join(home, "state"):
     env["RULES_DEV_STATE_DIR"] = os.path.join(home, "state")
 if "RULES_DEV_OWNERS" in os.environ:

@@ -68,11 +68,14 @@ const onceOnly = check || build || (vite && args.includes('--build'))
 const owners = path.join(scratch, 'owners.json')
 const runtime = isolated ? scratch : import.meta.dirname
 
-function launch(command: string[]) {
+// Only the final dev worker may opt into named application variables.
+// Their values never enter the Bazel manifest, argv or the projection.
+const forwarded: string[] = []
+function launch(command: string[], names: string[] = []) {
   return isolated
     ? [
         'python3', '-I', path.join(import.meta.dirname, 'isolate.py'),
-        scratch, landlock ? 'landlock' : 'native', ...command,
+        scratch, landlock ? 'landlock' : 'native', names.join(','), ...command,
       ]
     : command
 }
@@ -175,6 +178,19 @@ for (const sig of ['SIGTERM', 'SIGINT'])
     process.exit(0)
   })
 try {
+  for (const arg of args.filter((v) => v.startsWith('--rules-dev-env='))) {
+    flag(arg)
+    const name = arg.slice('--rules-dev-env='.length)
+    if (!isolated || onceOnly)
+      throw Error('Use --rules-dev-env=NAME with an isolated development server')
+    if (
+      !/^[A-Z_][A-Z0-9_]*$/.test(name) ||
+      /^(PATH$|HOME$|TMPDIR$|NODE_|RULES_DEV_|LD_|DYLD_|PYTHON|PNPM_|NPM_|BUILD_|BAZEL_)/.test(name)
+    )
+      throw Error('Expected an application variable name after --rules-dev-env=')
+    if (process.env[name] === undefined) throw Error('Missing application variable: ' + name)
+    forwarded.push(name)
+  }
   if (restart && onceOnly)
     throw Error('Use --rules-dev-restart-on-generation with a persistent dev server')
   if (ref === '') throw Error('Expected a Git revision after --rules-dev-lock-imports=')
@@ -275,6 +291,7 @@ try {
         : ['pnpm', 'run', 'dev']
     const [cmd, ...options] = launch(
       vite ? ['node', path.join(runtime, 'vite-worker.mts')] : [...command, ...args],
+      forwarded,
     )
     while (!closing) {
       writeOwners()
