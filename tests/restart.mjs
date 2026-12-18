@@ -2,6 +2,7 @@
 // filesystem calls and has no knowledge of the publication protocol.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -11,10 +12,12 @@ const title = fs.readFileSync('title.txt')
 const body = fs.readFileSync('body.html')
 const worker = `
 import fs from 'node:fs'
+import path from 'node:path'
 const initial = fs.readFileSync('header.html', 'utf8')
 const state = process.env.RULES_DEV_STATE_DIR + '/counter'
 const count = fs.existsSync(state) ? Number(fs.readFileSync(state, 'utf8')) : 0
 process.on('SIGTERM', () => {
+  if (count) return // Exercise shutdown of a worker that ignores SIGTERM.
   fs.writeFileSync(state, String(count + 1))
   process.exit(0)
 })
@@ -52,7 +55,10 @@ try {
   if (proc.exitCode === null && proc.signalCode === null) {
     const exited = once(proc, 'exit')
     proc.kill('SIGTERM')
-    await exited
+    const timer = setTimeout(() => proc.kill('SIGKILL'), 10000)
+    const [code] = await exited
+    clearTimeout(timer)
+    assert.equal(code, 0, 'supervisor did not stop the unresponsive worker')
   }
   fs.writeFileSync('server.mjs', server)
   fs.writeFileSync('title.txt', title)
@@ -60,3 +66,8 @@ try {
 }
 const state = output.match(/worker started <h1>second<\/h1> 1 (.+)/)[1]
 assert.equal(fs.existsSync(state), false)
+
+const scratch = path.resolve(state, '../../..')
+assert.equal(fs.existsSync(scratch), false)
+for (let i = 0; i < 200 && fs.existsSync(scratch + '.cleanup'); i++) await delay(50)
+assert.equal(fs.existsSync(scratch + '.cleanup'), false)

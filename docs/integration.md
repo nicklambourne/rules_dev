@@ -25,7 +25,11 @@ dev_project(
 next_dev(name = "dev", app = ":inputs")
 ```
 
-Export the root installation files to the member package. Include referenced patches, catalogs, package manifests and any required local packages. The launcher performs a frozen install in the projected workspace, using the pnpm on PATH. Choose a version compatible with your lockfile. Each launch gets fresh dependencies and framework output. Set `PNPM_STORE_DIR` to reuse the package store and `TMPDIR` to choose scratch storage. A workspace with no installation inputs skips pnpm installation.
+Export the root installation files to the member package. Include referenced patches, catalogs, package manifests and any required local packages. The launcher performs a frozen install in the projected workspace, using the pnpm on PATH. Choose a version compatible with your lockfile. Each launch gets fresh dependencies and framework output.
+
+Stopping a dev server gives its worker group up to five seconds to exit. The supervisor renames the private workspace with a `.cleanup` suffix and starts a detached `rm` to delete it. The terminal returns before disk space is reclaimed. Interrupting that cleanup can leave this directory behind. One-shot checks and builds finish removing their workspaces before returning.
+
+Set `PNPM_STORE_DIR` to reuse the package store and `TMPDIR` to choose scratch storage. A workspace with no installation inputs skips pnpm installation.
 
 ## Rule reference
 

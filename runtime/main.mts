@@ -129,10 +129,15 @@ let child: ReturnType<typeof spawn> | undefined
 let paused: Promise<void> | undefined
 async function pauseWorker() {
   if (!child?.pid || closing) return
-  const pid = child.pid
   const gate = Promise.withResolvers<void>()
   paused = gate.promise
   console.error('[rules_dev] restarting worker for generated inputs')
+  await stopWorker()
+  return gate.resolve
+}
+async function stopWorker() {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
+  const pid = child.pid
   const exited = once(child, 'exit')
   process.kill(-pid, 'SIGTERM')
   // The command may be a package manager with a separate server process.
@@ -148,7 +153,6 @@ async function pauseWorker() {
   try {
     await exited
     kill()
-    return gate.resolve
   } finally {
     clearTimeout(timeout)
   }
@@ -165,12 +169,29 @@ async function close() {
   closing = true
   stop?.()
   validator?.kill()
-  if (child?.pid && child.exitCode === null && child.signalCode === null) {
-    process.kill(-child.pid, 'SIGTERM')
-    await once(child, 'exit')
+  await stopWorker()
+  if (child && !onceOnly) {
+    // Retire the private directory before returning the terminal. Deleting a
+    // large pnpm install can take tens of seconds on an external volume.
+    process.chdir(checkout!)
+    const retired = scratch + '.cleanup'
+    fs.renameSync(scratch, retired)
+    process.off('exit', removeWorkspace)
+    const cleaner = spawn('rm', ['-rf', retired], {
+      detached: true,
+      stdio: 'ignore',
+      env: { PATH: process.env.PATH },
+    })
+    try {
+      await once(cleaner, 'spawn')
+      cleaner.unref()
+    } catch {
+      fs.rmSync(retired, { recursive: true, force: true, maxRetries: 3 })
+    }
+  } else {
+    removeWorkspace()
+    process.off('exit', removeWorkspace)
   }
-  removeWorkspace()
-  process.off('exit', removeWorkspace)
 }
 for (const sig of ['SIGTERM', 'SIGINT'])
   process.once(sig, async () => {
